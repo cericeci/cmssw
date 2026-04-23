@@ -20,7 +20,7 @@ GENERATE_SOA_LAYOUT(TrackSoALayout,
                     SOA_COLUMN(int, kmax),
                     SOA_COLUMN(bool, isGood),
                     SOA_COLUMN(int, order),
-                    SOA_COLUMN(int, tt_index),
+                    SOA_COLUMN(int, ttIndex),
 
                     SOA_COLUMN(float, x),
                     SOA_COLUMN(float, y),
