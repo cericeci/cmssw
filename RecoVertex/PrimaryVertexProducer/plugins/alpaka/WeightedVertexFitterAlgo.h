@@ -4,6 +4,8 @@
 #include "DataFormats/BeamSpot/interface/alpaka/BeamSpotDevice.h"
 #include "DataFormats/VertexSoA/interface/alpaka/VertexDeviceCollection.h"
 #include "DataFormats/VertexSoA/interface/alpaka/TrackForVertexDeviceCollection.h"
+#include "DataFormats/VertexSoA/interface/alpaka/VertexTrackDeviceCollection.h"
+#include "TransientTracksAndVertices.h"
 #include "HeterogeneousCore/AlpakaInterface/interface/config.h"
 
 namespace ALPAKA_ACCELERATOR_NAMESPACE {
@@ -19,6 +21,8 @@ namespace ALPAKA_ACCELERATOR_NAMESPACE {
     void fit(Queue& queue,
              const reco::TrackForVertexDeviceCollection& deviceTrack,
              reco::VertexDeviceCollection& deviceVertex,
+	     reco::TransientVertexCollection& transientVertices,
+             reco::VertexTrackDeviceCollection& vertexTracks,
              const BeamSpotDevice& deviceBeamSpot,
              const bool useBeamSpotConstraint);
   };

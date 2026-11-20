@@ -18,7 +18,9 @@ namespace ALPAKA_ACCELERATOR_NAMESPACE {
 
   ALPAKA_FN_ACC __attribute__((noinline))  static void thermalize(const Acc1D& acc,
                                        reco::TrackForVertexDeviceCollection::View tracks,
+				       reco::TransientTracksForVertexCollection::View transientTracks,
                                        reco::VertexDeviceCollection::View vertices,
+				       reco::TransientVertexCollection::View transientVertices,
                                        DAInBlocksClusterParameters const cParams,
                                        double& osumtkwt,
                                        double& beta,
@@ -38,7 +40,7 @@ namespace ALPAKA_ACCELERATOR_NAMESPACE {
       delta_max = cParams.delta_lowT / alpaka::math::sqrt(acc, alpaka::math::max(acc, beta, 1.0));
     }
     int maxIterations = 1000;
-    set_vtx_range(acc, tracks, vertices, cParams, osumtkwt, beta, trackBlockSize);
+    set_vtx_range(acc, tracks, transientTracks, vertices, transientVertices, cParams, osumtkwt, beta, trackBlockSize);
     alpaka::syncBlockThreads(acc);
     if (once_per_block(acc)) {
       for (int k = 0; k < vertices[blockIdx].nV(); k++)
@@ -56,14 +58,14 @@ namespace ALPAKA_ACCELERATOR_NAMESPACE {
                niter);
       }
 #endif
-      update(acc, tracks, vertices, cParams, osumtkwt, beta, rho0, false, trackBlockSize);
+      update(acc, tracks, transientTracks, vertices, transientVertices, cParams, osumtkwt, beta, rho0, false, trackBlockSize);
       double dmax = 0.;
       for (int ivertexO = maxVerticesPerBlock * blockIdx;
            ivertexO < maxVerticesPerBlock * blockIdx + vertices[blockIdx].nV();
            ivertexO++) {
         int ivertex = vertices[ivertexO].order();
-        if (alpaka::math::abs(acc,vertices[ivertex].aux1()) >= dmax)
-          dmax = alpaka::math::abs(acc,vertices[ivertex].aux1());
+        if (alpaka::math::abs(acc,transientVertices[ivertex].aux1()) >= dmax)
+          dmax = alpaka::math::abs(acc,transientVertices[ivertex].aux1());
       }
       delta_sum_range += dmax;
       // If a vertex moved too much we reassign
@@ -89,7 +91,7 @@ namespace ALPAKA_ACCELERATOR_NAMESPACE {
         }
 #endif
         if (reassign) {
-          set_vtx_range(acc, tracks, vertices, cParams, osumtkwt, beta, trackBlockSize);
+          set_vtx_range(acc, tracks, transientTracks, vertices, transientVertices, cParams, osumtkwt, beta, trackBlockSize);
           delta_sum_range = 0.;
           alpaka::syncBlockThreads(acc);
           if (once_per_block(acc)) {
@@ -100,7 +102,7 @@ namespace ALPAKA_ACCELERATOR_NAMESPACE {
 	}
       }
       if (dmax < delta_max) {
-        update(acc, tracks, vertices, cParams, osumtkwt, beta, 0.0, true, trackBlockSize);
+        update(acc, tracks, transientTracks, vertices, transientVertices, cParams, osumtkwt, beta, 0.0, true, trackBlockSize);
 
 #ifdef DEBUG_RECOVERTEX_PRIMARYVERTEXPRODUCER_CLUSTERIZERALGO
         if (once_per_block(acc)) {
@@ -112,7 +114,7 @@ namespace ALPAKA_ACCELERATOR_NAMESPACE {
               niter,
               delta_sum_range,
               dmax);
-          dump(acc, beta, vertices);
+          dump(acc, beta, vertices, transientVertices);
         }
 #endif
         break;

@@ -19,7 +19,9 @@ namespace ALPAKA_ACCELERATOR_NAMESPACE {
 
   ALPAKA_FN_ACC __attribute__((noinline)) static void resortVerticesAndAssign(const Acc1D& acc,
                                                     reco::TrackForVertexDeviceCollection::View tracks,
+						    reco::TransientTracksForVertexCollection::View transientTracks,
                                                     reco::VertexDeviceCollection::View vertices,
+						    reco::TransientVertexCollection::View transientVertices,
                                                     DAInBlocksClusterParameters const cParams,
 						    int32_t nBlocks) {
     // Multiblock vertex arbitration
@@ -37,7 +39,7 @@ namespace ALPAKA_ACCELERATOR_NAMESPACE {
 
     for (unsigned int iv : uniform_elements(acc, maxVerticesInSoA)) {
         if (vertices[iv].isGood()) {
-          if ((vertices[iv].rho() > 10000) || (alpaka::math::abs(acc, vertices[iv].z()) > 30)) {
+          if ((transientVertices[iv].rho() > 10000) || (alpaka::math::abs(acc, vertices[iv].z()) > 30)) {
             vertices[iv].isGood() = false;
           }
         }
@@ -60,7 +62,7 @@ namespace ALPAKA_ACCELERATOR_NAMESPACE {
             continue;
           if (vertices[iv].isGood()) {
             z[nTrueVertex] = vertices[iv].z();
-            rho[nTrueVertex] = vertices[iv].rho();
+            rho[nTrueVertex] = transientVertices[iv].rho();
             nTrueVertex++;
           }
 	}
@@ -85,7 +87,7 @@ namespace ALPAKA_ACCELERATOR_NAMESPACE {
     // copy sorted vertices back to the SoA. We restrict our usage to the first vertices[0].nV() entries of the SoA
     for (int ivtx : uniform_elements(acc, vertices[0].nV(), alpaka::warp::getSize(acc))) {
         vertices[ivtx].z() = z[ivtx];
-        vertices[ivtx].rho() = rho[ivtx];
+        transientVertices[ivtx].rho() = rho[ivtx];
         vertices[ivtx].order() = orderedIndices[ivtx];
         vertices[ivtx].isGood() = true;
     }
@@ -137,11 +139,11 @@ namespace ALPAKA_ACCELERATOR_NAMESPACE {
           }
         }
         if (kmin <= kmax) {
-          tracks[itrack].kmin() = kmin;
-          tracks[itrack].kmax() = kmax + 1;
+          transientTracks[itrack].kmin() = kmin;
+          transientTracks[itrack].kmax() = kmax + 1;
         } else {
-          tracks[itrack].kmin() = alpaka::math::max(acc, 0, alpaka::math::min(acc, kmin, kmax));
-          tracks[itrack].kmax() = alpaka::math::min(acc, vertices[0].nV(), alpaka::math::max(acc, kmin, kmax) + 1);
+          transientTracks[itrack].kmin() = alpaka::math::max(acc, 0, alpaka::math::min(acc, kmin, kmax));
+          transientTracks[itrack].kmax() = alpaka::math::min(acc, vertices[0].nV(), alpaka::math::max(acc, kmin, kmax) + 1);
         }
     }
 #ifdef DEBUG_RECOVERTEX_PRIMARYVERTEXPRODUCER_ARBITRATOR
@@ -155,8 +157,8 @@ namespace ALPAKA_ACCELERATOR_NAMESPACE {
     double rho0 = vertices[0].nV() > 1 ? 1. / vertices[0].nV() : 1.;
     double z_sum_init = rho0 * alpaka::math::exp(acc, -(beta)*cParams.dzCutOff * cParams.dzCutOff);
     for (int itrack : uniform_elements(acc, tracks.nT())) {
-        int kmin = tracks[itrack].kmin();
-        int kmax = tracks[itrack].kmax();
+        int kmin = transientTracks[itrack].kmin();
+        int kmax = transientTracks[itrack].kmax();
         double p_max = -1;
         int iMax = 10000;
         double sum_Z = z_sum_init;
@@ -165,7 +167,7 @@ namespace ALPAKA_ACCELERATOR_NAMESPACE {
               acc,
               -(beta)*alpaka::math::pow(acc, tracks[itrack].z() - vertices[vertices[k].order()].z(), 2) *
                   tracks[itrack].oneoverdz2());
-          sum_Z += vertices[vertices[k].order()].rho() * v_exp;
+          sum_Z += transientVertices[vertices[k].order()].rho() * v_exp;
         }
         double invZ = sum_Z > 1e-40 ? 1. / sum_Z : 0.0;
         // Univocally assign a track to the highest probability vertex
@@ -174,7 +176,7 @@ namespace ALPAKA_ACCELERATOR_NAMESPACE {
               acc,
               -(beta)*alpaka::math::pow(acc, tracks[itrack].z() - vertices[vertices[k].order()].z(), 2) *
                   tracks[itrack].oneoverdz2());
-          float p = vertices[vertices[k].order()].rho() * v_exp * invZ;
+          float p = transientVertices[vertices[k].order()].rho() * v_exp * invZ;
           if (p > p_max && p > cParams.mintrkweight) {
             // assign  track i -> vertex k (hard assignment unles we configure a non standard mintrweight_
             p_max = p;
@@ -182,8 +184,8 @@ namespace ALPAKA_ACCELERATOR_NAMESPACE {
           }
         }
         // Finally register that itrack is assigned to vertex iMax
-        tracks[itrack].kmin() = iMax;
-        tracks[itrack].kmax() = iMax + 1;
+        transientTracks[itrack].kmin() = iMax;
+        transientTracks[itrack].kmax() = iMax + 1;
     }
 #ifdef DEBUG_RECOVERTEX_PRIMARYVERTEXPRODUCER_ARBITRATOR
     if (once_per_block(acc)) {
@@ -196,7 +198,9 @@ namespace ALPAKA_ACCELERATOR_NAMESPACE {
 
   ALPAKA_FN_ACC __attribute__((noinline)) static void finalizeVertices(const Acc1D& acc,
                                              reco::TrackForVertexDeviceCollection::View tracks,
+					     reco::TransientTracksForVertexCollection::View transientTracks,
                                              reco::VertexDeviceCollection::View vertices,
+					     reco::TransientVertexCollection::View transientVertices,
                                              DAInBlocksClusterParameters const cParams) {
     // First put the tracks in vertex SoA
     for (int k : uniform_elements(acc, vertices[0].nV())) {
@@ -206,19 +210,19 @@ namespace ALPAKA_ACCELERATOR_NAMESPACE {
           if (not(tracks[itrack].isGood())) {
             continue;
           }
-          int ivtxFromTk = tracks[itrack].kmin();
+          int ivtxFromTk = transientTracks[itrack].kmin();
           if (ivtxFromTk == k) {
             bool isNew = true;
             for (int ivtrack = 0; ivtrack < vertices[ivertex].ntracks(); ivtrack++) {
-              if (tracks[itrack].ttIndex() == tracks[vertices[ivertex].track_id()[ivtrack]].ttIndex())
+              if (tracks[itrack].ttIndex() == tracks[transientVertices[ivertex].track_id()[ivtrack]].ttIndex())
                 isNew = false;
             }
             if (!isNew) {
               continue;
             }
             // Here we are saving the itrack (i.e. index in the device collection) instead tracks[itrack].ttIndex(); (index of the input reco track collection) so we can use the same device collection in the fitter
-            vertices[ivertex].track_id()[vertices[ivertex].ntracks()] = itrack;
-            vertices[ivertex].track_weight()[vertices[ivertex].ntracks()] = 1.;
+            transientVertices[ivertex].track_id()[vertices[ivertex].ntracks()] = itrack;
+            transientVertices[ivertex].track_weight()[vertices[ivertex].ntracks()] = 1.;
             vertices[ivertex].ntracks()++;
           }
         }
@@ -241,8 +245,8 @@ namespace ALPAKA_ACCELERATOR_NAMESPACE {
           head = thisVertex;
         } else {
           for (int itrack = 0; itrack < vertices[thisVertex].ntracks(); itrack++) {
-            vertices[head].track_id()[vertices[head].ntracks()] = vertices[thisVertex].track_id()[itrack];
-            vertices[head].track_weight()[vertices[head].ntracks()] = 1.;
+            transientVertices[head].track_id()[vertices[head].ntracks()] = transientVertices[thisVertex].track_id()[itrack];
+            transientVertices[head].track_weight()[vertices[head].ntracks()] = 1.;
             vertices[head].ntracks()++;
           }
           vertices[thisVertex].isGood() = false;

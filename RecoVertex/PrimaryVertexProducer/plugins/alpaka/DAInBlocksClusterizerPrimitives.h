@@ -17,7 +17,7 @@ namespace ALPAKA_ACCELERATOR_NAMESPACE {
   //////////////////////
 
 #ifdef DEBUG_RECOVERTEX_PRIMARYVERTEXPRODUCER_CLUSTERIZERALGO
-  ALPAKA_FN_ACC __attribute__((noinline)) static void dump(const Acc1D& acc, double& beta, reco::VertexDeviceCollection::View vertices) {
+  ALPAKA_FN_ACC __attribute__((noinline)) static void dump(const Acc1D& acc, double& beta, reco::VertexDeviceCollection::View vertices, reco::TransientVertexCollection::View transientVertices) {
     int blockIdx = alpaka::getIdx<alpaka::Grid, alpaka::Blocks>(acc)[0u];
     int maxVerticesPerBlock =
         (int)1024 / alpaka::getWorkDiv<alpaka::Grid, alpaka::Blocks>(
@@ -36,16 +36,18 @@ namespace ALPAKA_ACCELERATOR_NAMESPACE {
             ivertex,
             ivertexO,
             vertices[ivertex].z(),
-            vertices[ivertex].swE(),
-            vertices[ivertex].sw(),
-            vertices[ivertex].rho());
+            transientVertices[ivertex].swE(),
+            transientVertices[ivertex].sw(),
+            transientVertices[ivertex].rho());
       }
     }
   }
 #endif
   ALPAKA_FN_ACC __attribute__((noinline)) static void set_vtx_range(const Acc1D& acc,
                                           reco::TrackForVertexDeviceCollection::View tracks,
+					  reco::TransientTracksForVertexCollection::View transientTracks,
                                           reco::VertexDeviceCollection::View vertices,
+					  reco::TransientVertexCollection::View transientVertices,
                                           DAInBlocksClusterParameters const cParams,
                                           double& osumtkwt,
                                           double& beta,
@@ -63,7 +65,7 @@ namespace ALPAKA_ACCELERATOR_NAMESPACE {
         double zmin = tracks[itrack].z() - zrange;
         // First the lower bound
         int kmin = alpaka::math::min(
-            acc, (int)(maxVerticesPerBlock * blockIdx) + vertices.nV(blockIdx) - 1, tracks[itrack].kmin());
+            acc, (int)(maxVerticesPerBlock * blockIdx) + vertices.nV(blockIdx) - 1, transientTracks[itrack].kmin());
         // If the vertex position in z is bigger than the minimum, go down through all vertices position until finding one that is too far
         if (vertices[vertices[kmin].order()].z() > zmin) {
           // i.e., while we find another vertex within range that is before the previous initial step
@@ -84,7 +86,7 @@ namespace ALPAKA_ACCELERATOR_NAMESPACE {
                               0,
                               alpaka::math::min(acc,
                                                 maxVerticesPerBlock * blockIdx + (int)(vertices[blockIdx].nV()) - 1,
-                                                (int)(tracks[itrack].kmax()) - 1));
+                                                (int)(transientTracks[itrack].kmax()) - 1));
         // For corner cases in which we purged the first vertex, thus not properly updating kmax during purging
         while (vertices[kmax].order() == emptyVertexOrder)
           kmax++;
@@ -100,12 +102,12 @@ namespace ALPAKA_ACCELERATOR_NAMESPACE {
           }
         }
         if (kmin <= kmax) {
-          tracks[itrack].kmin() = (int)kmin;
-          tracks[itrack].kmax() = (int)kmax + 1;
+          transientTracks[itrack].kmin() = (int)kmin;
+          transientTracks[itrack].kmax() = (int)kmax + 1;
         } else {  // Track goes to the most extreme cases if no associated one is found
-          tracks[itrack].kmin() =
+          transientTracks[itrack].kmin() =
               (int)alpaka::math::max(acc, maxVerticesPerBlock * blockIdx, (int)alpaka::math::min(acc, kmin, kmax));
-          tracks[itrack].kmax() =
+          transientTracks[itrack].kmax() =
               (int)alpaka::math::min(acc,
                                      (maxVerticesPerBlock * blockIdx) + (int)vertices[blockIdx].nV(),
                                      (int)alpaka::math::max(acc, kmin, kmax) + 1);
@@ -116,7 +118,9 @@ namespace ALPAKA_ACCELERATOR_NAMESPACE {
 
   ALPAKA_FN_ACC __attribute__((noinline)) static void update(const Acc1D& acc,
                                    reco::TrackForVertexDeviceCollection::View tracks,
+				   reco::TransientTracksForVertexCollection::View transientTracks,
                                    reco::VertexDeviceCollection::View vertices,
+				   reco::TransientVertexCollection::View transientVertices,
                                    DAInBlocksClusterParameters const cParams,
                                    double& osumtkwt,
                                    double& beta,
@@ -132,37 +136,37 @@ namespace ALPAKA_ACCELERATOR_NAMESPACE {
     for (int itrackO : independent_group_elements(acc, trackBlockSize)) {
         int itrack = itrackO + blockIdx * trackBlockSize;
         double botrack_dz2 = -(beta)*tracks[itrack].oneoverdz2();
-        tracks[itrack].sum_Z() = Zinit;
-        for (int ivertexO = tracks[itrack].kmin(); ivertexO < tracks[itrack].kmax(); ++ivertexO) {
+        transientTracks[itrack].sum_Z() = Zinit;
+        for (int ivertexO = transientTracks[itrack].kmin(); ivertexO < transientTracks[itrack].kmax(); ++ivertexO) {
           int ivertex = vertices[ivertexO].order();
           if (not(vertices[ivertex].isGood()))
             continue;
           // Z_t = sum_v pho_v * e^{-beta*(z_t-z_v)/dz^2}, partition function of the track
-          tracks[itrack].sum_Z() +=
-              vertices[ivertex].rho() * alpaka::math::exp(acc,
+          transientTracks[itrack].sum_Z() +=
+              transientVertices[ivertex].rho() * alpaka::math::exp(acc,
                                                           botrack_dz2 * (tracks[itrack].z() - vertices[ivertex].z()) *
                                                               (tracks[itrack].z() - vertices[ivertex].z()));
         }  //end vertex for
-        if (not(alpaka::math::isfinite(acc, tracks[itrack].sum_Z())))
-          tracks[itrack].sum_Z() = 0;
-        if (tracks[itrack].sum_Z() > 1e-40) {  // If non-zero then the track has a non-trivial assignment to a vertex
-          double sumw = tracks[itrack].weight() / (double)tracks[itrack].sum_Z();
-          for (int ivertexO = tracks[itrack].kmin(); ivertexO < tracks[itrack].kmax(); ++ivertexO) {
+        if (not(alpaka::math::isfinite(acc, transientTracks[itrack].sum_Z())))
+          transientTracks[itrack].sum_Z() = 0;
+        if (transientTracks[itrack].sum_Z() > 1e-40) {  // If non-zero then the track has a non-trivial assignment to a vertex
+          double sumw = tracks[itrack].weight() / (double)transientTracks[itrack].sum_Z();
+          for (int ivertexO = transientTracks[itrack].kmin(); ivertexO < transientTracks[itrack].kmax(); ++ivertexO) {
             int ivertex = vertices[ivertexO].order();
             if (not(vertices[ivertex].isGood()))
               continue;
             double vert_exparg = botrack_dz2 * (tracks[itrack].z() - vertices[ivertex].z()) *
                                  (tracks[itrack].z() - vertices[ivertex].z());  // -beta*(z_t-z_v)/dz^2
             double vert_exp = exp(vert_exparg);                                 // e^{-beta*(z_t-z_v)/dz^2}
-            tracks[itrack].vert_se()[ivertex] =
+            transientTracks[itrack].vert_se()[ivertex] =
                 vert_exp * sumw;  // From partition of track to contribution of track to vertex partition
-            double w = vertices[ivertex].rho() * vert_exp * sumw * tracks[itrack].oneoverdz2();
-            tracks[itrack].vert_sw()[ivertex] = w;
-            tracks[itrack].vert_swz()[ivertex] = w * tracks[itrack].z();
+            double w = transientVertices[ivertex].rho() * vert_exp * sumw * tracks[itrack].oneoverdz2();
+            transientTracks[itrack].vert_sw()[ivertex] = w;
+            transientTracks[itrack].vert_swz()[ivertex] = w * tracks[itrack].z();
             if (updateTc) {
-              tracks[itrack].vert_swE()[ivertex] = -w * vert_exparg / (beta);
+              transientTracks[itrack].vert_swE()[ivertex] = -w * vert_exparg / (beta);
             } else {
-              tracks[itrack].vert_swE()[ivertex] = 0;
+              transientTracks[itrack].vert_swE()[ivertex] = 0;
             }
           }  //end vertex for
         }  //end if
@@ -177,24 +181,24 @@ namespace ALPAKA_ACCELERATOR_NAMESPACE {
         float swz = 0.;
         float swE = 0.;
         for (int itrack = blockIdx * trackBlockSize; itrack < (blockIdx + 1) * trackBlockSize; itrack++) {
-          if ((ivertexC >= tracks[itrack].kmin()) && (ivertexC < tracks[itrack].kmax())) {
-            se += tracks[itrack].vert_se()[ivertex];
-            sw += tracks[itrack].vert_sw()[ivertex];
-            swz += tracks[itrack].vert_swz()[ivertex];
-            swE += tracks[itrack].vert_swE()[ivertex];
+          if ((ivertexC >= transientTracks[itrack].kmin()) && (ivertexC < transientTracks[itrack].kmax())) {
+            se += transientTracks[itrack].vert_se()[ivertex];
+            sw += transientTracks[itrack].vert_sw()[ivertex];
+            swz += transientTracks[itrack].vert_swz()[ivertex];
+            swE += transientTracks[itrack].vert_swE()[ivertex];
           }
         }
         if (sw > 0) {
           double znew = swz / sw;
-          vertices[ivertex].aux1() = znew - vertices[ivertex].z();
+          transientVertices[ivertex].aux1() = znew - vertices[ivertex].z();
           vertices[ivertex].z() = znew;
         } else {
-          vertices[ivertex].aux1() = 0.;
+          transientVertices[ivertex].aux1() = 0.;
         }
-        vertices[ivertex].rho() = vertices[ivertex].rho() * se * osumtkwt;
-        vertices[ivertex].sw() = sw;
+        transientVertices[ivertex].rho() = transientVertices[ivertex].rho() * se * osumtkwt;
+        transientVertices[ivertex].sw() = sw;
         if (updateTc)
-          vertices[ivertex].swE() = swE;
+          transientVertices[ivertex].swE() = swE;
     }  // end vertex for
     alpaka::syncBlockThreads(acc);
   }  //end update

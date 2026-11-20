@@ -7,6 +7,7 @@
 
 #include "DataFormats/VertexSoA/interface/alpaka/VertexDeviceCollection.h"
 #include "DataFormats/VertexSoA/interface/alpaka/TrackForVertexDeviceCollection.h"
+#include "TransientTracksAndVertices.h"
 
 namespace ALPAKA_ACCELERATOR_NAMESPACE {
   using namespace cms::alpakatools;
@@ -36,27 +37,36 @@ namespace ALPAKA_ACCELERATOR_NAMESPACE {
 
     void clusterize(Queue& queue,
                     reco::TrackForVertexDeviceCollection& inputTracks,
+		    reco::TransientTracksForVertexCollection& transientTracks,
                     reco::VertexDeviceCollection& deviceVertex,
+		    reco::TransientVertexCollection& transientVertices,
                     DAInBlocksClusterParameters const cParams,
                     int32_t nBlocks,
                     int32_t blockSize);  // Clusterization
 
     void resplit_tracks(Queue& queue,
                         reco::TrackForVertexDeviceCollection& inputTracks,
+			reco::TransientTracksForVertexCollection& transientTracks,
                         reco::VertexDeviceCollection& deviceVertex,
+			reco::TransientVertexCollection& transientVertices,
                         DAInBlocksClusterParameters const cParams,
                         int32_t nBlocks,
                         int32_t blockSize);  // Clusterization
 
     void reject_outliers(Queue& queue,
                          reco::TrackForVertexDeviceCollection& inputTracks,
+			 reco::TransientTracksForVertexCollection& transientTracks,
                          reco::VertexDeviceCollection& deviceVertex,
-                         DAInBlocksClusterParameters const cParams,
+                         reco::TransientVertexCollection& transientVertices,
+			 DAInBlocksClusterParameters const cParams,
                          int32_t nBlocks,
                          int32_t blockSize);  // Clusterization
+
     void arbitrate(Queue& queue,
                    reco::TrackForVertexDeviceCollection& inputTracks,
+		   reco::TransientTracksForVertexCollection& transientTracks,
                    reco::VertexDeviceCollection& deviceVertex,
+                   reco::TransientVertexCollection& transientVertices,
                    DAInBlocksClusterParameters const cParams,
                    int32_t nBlocks,
                    int32_t blockSize);  // Arbitration

@@ -1,4 +1,5 @@
 #include "DataFormats/VertexSoA/interface/alpaka/VertexDeviceCollection.h"
+#include "DataFormats/VertexSoA/interface/alpaka/VertexTrackDeviceCollection.h"
 #include "DataFormats/BeamSpot/interface/alpaka/BeamSpotDevice.h"
 #include "FWCore/ParameterSet/interface/ConfigurationDescriptions.h"
 #include "FWCore/ParameterSet/interface/ParameterSet.h"
@@ -12,6 +13,7 @@
 #include "TracksForDAInBlocksAlgo.h"
 #include "DAInBlocksClusterizerAlgo.h"
 #include "WeightedVertexFitterAlgo.h"
+#include "TransientTracksAndVertices.h"
 
 namespace ALPAKA_ACCELERATOR_NAMESPACE {
   /**
@@ -27,6 +29,7 @@ namespace ALPAKA_ACCELERATOR_NAMESPACE {
       trackToken_ = consumes(config.getParameter<edm::InputTag>("TrackLabel"));
       beamSpotToken_ = consumes(config.getParameter<edm::InputTag>("BeamSpotLabel"));
       devicePutToken_ = produces();
+      vertexTracksPutToken_ = produces();
       tracksInBlocksPutToken_ = produces();
       blockSize_ = config.getParameter<int32_t>("blockSize");
       blockOverlap_ = config.getParameter<double>("blockOverlap");
@@ -61,8 +64,15 @@ namespace ALPAKA_ACCELERATOR_NAMESPACE {
                                         : 1;  // If all fit within a block, no need to split
       // Now the device collections we still need
       reco::TrackForVertexDeviceCollection tracksInBlocks(iEvent.queue(), nBlocks * blockSize_);  // As high as needed
+      reco::TransientTracksForVertexCollection transientTracks(iEvent.queue(), nBlocks * blockSize_);
+      transientTracks.zeroInitialise(iEvent.queue());
       reco::VertexDeviceCollection deviceVertex(
           iEvent.queue(), 1024);  // Hard capped to 1024, though we might want to restrict it for low PU cases
+      reco::TransientVertexCollection transientVertex(iEvent.queue(), 1024);
+      transientVertex.zeroInitialise(iEvent.queue());
+
+      reco::VertexTrackDeviceCollection vertexTracks(iEvent.queue(),
+                                               nBlocks * blockSize_);  // compact track for minimal output
 
       // run the algorithm
       //// First create the individual blocks
@@ -71,16 +81,16 @@ namespace ALPAKA_ACCELERATOR_NAMESPACE {
       // Need to have the blocks created before launching the next step
       //// Then run the clusterizer per blocks
       DAInBlocksClusterizerAlgo clusterizerKernel_{iEvent.queue(), blockSize_};
-      clusterizerKernel_.clusterize(iEvent.queue(), tracksInBlocks, deviceVertex, clusterParams_, nBlocks, blockSize_);
+      clusterizerKernel_.clusterize(iEvent.queue(), tracksInBlocks, transientTracks, deviceVertex, transientVertex, clusterParams_, nBlocks, blockSize_);
       clusterizerKernel_.resplit_tracks(
-          iEvent.queue(), tracksInBlocks, deviceVertex, clusterParams_, nBlocks, blockSize_);
+          iEvent.queue(), tracksInBlocks, transientTracks, deviceVertex, transientVertex, clusterParams_, nBlocks, blockSize_);
       clusterizerKernel_.reject_outliers(
-          iEvent.queue(), tracksInBlocks, deviceVertex, clusterParams_, nBlocks, blockSize_);
+          iEvent.queue(), tracksInBlocks, transientTracks, deviceVertex, transientVertex, clusterParams_, nBlocks, blockSize_);
       // Need to have all vertex before arbitrating and deciding what we keep
-      clusterizerKernel_.arbitrate(iEvent.queue(), tracksInBlocks, deviceVertex, clusterParams_, nBlocks, blockSize_);
+      clusterizerKernel_.arbitrate(iEvent.queue(), tracksInBlocks, transientTracks, deviceVertex, transientVertex, clusterParams_, nBlocks, blockSize_);
       //// And then fit
       WeightedVertexFitterAlgo fitterKernel_{iEvent.queue()};
-      fitterKernel_.fit(iEvent.queue(), tracksInBlocks, deviceVertex, beamSpot, fitterParams_.useBeamSpotConstraint);
+      fitterKernel_.fit(iEvent.queue(), tracksInBlocks, deviceVertex, transientVertex, vertexTracks, beamSpot, fitterParams_.useBeamSpotConstraint);
       // Put the vertices in the event as a portable collection
       iEvent.emplace(devicePutToken_, std::move(deviceVertex));
       iEvent.emplace(tracksInBlocksPutToken_, std::move(tracksInBlocks));
@@ -120,6 +130,7 @@ namespace ALPAKA_ACCELERATOR_NAMESPACE {
     device::EDGetToken<BeamSpotDevice> beamSpotToken_;
     device::EDPutToken<reco::VertexDeviceCollection> devicePutToken_;
     device::EDPutToken<reco::TrackForVertexDeviceCollection> tracksInBlocksPutToken_;
+    device::EDPutToken<reco::VertexTrackDeviceCollection> vertexTracksPutToken_;
     int32_t blockSize_;
     double blockOverlap_;
     FitterParameters fitterParams_;

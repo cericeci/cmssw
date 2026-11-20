@@ -14,7 +14,9 @@ namespace ALPAKA_ACCELERATOR_NAMESPACE {
   public:
     ALPAKA_FN_ACC void operator()(const Acc1D& acc,
                                   reco::TrackForVertexDeviceCollection::View tracks,
+				  reco::TransientTracksForVertexCollection::View transientTracks,
                                   reco::VertexDeviceCollection::View vertices,
+				  reco::TransientVertexCollection::View transientVertices,
                                   DAInBlocksClusterParameters const cParams,
                                   double* beta_,
                                   double* osumtkwt_,
@@ -35,7 +37,7 @@ namespace ALPAKA_ACCELERATOR_NAMESPACE {
       }
 #endif
       // And split those with tension
-      reSplitTracks(acc, tracks, vertices, cParams, osumtkwt, beta, trackBlockSize);
+      reSplitTracks(acc, tracks, transientTracks, vertices, transientVertices, cParams, osumtkwt, beta, trackBlockSize);
 #ifdef DEBUG_RECOVERTEX_PRIMARYVERTEXPRODUCER_CLUSTERIZERALGO
       if (once_per_block(acc)) {
         printf("[DAInBlocksClusterizerReSplitTracks::operator()] BlockIdx %i, end\n", blockIdx);
@@ -47,7 +49,9 @@ namespace ALPAKA_ACCELERATOR_NAMESPACE {
 
   void DAInBlocksClusterizerAlgo::resplit_tracks(Queue& queue,
                                                  reco::TrackForVertexDeviceCollection& deviceTrack,
+						 reco::TransientTracksForVertexCollection& transientTrack,
                                                  reco::VertexDeviceCollection& deviceVertex,
+						 reco::TransientVertexCollection& transientVertex,
                                                  DAInBlocksClusterParameters const cParams,
                                                  int32_t nBlocks,
                                                  int32_t blockSize) {
@@ -55,7 +59,9 @@ namespace ALPAKA_ACCELERATOR_NAMESPACE {
                         make_workdiv<Acc1D>(nBlocks, blockSize),
                         ReSplitTracksKernel{},
                         deviceTrack.view(),
+			transientTrack.view(),
                         deviceVertex.view(),
+			transientVertex.view(),
                         cParams,
                         beta_.data(),
                         osumtkwt_.data(),

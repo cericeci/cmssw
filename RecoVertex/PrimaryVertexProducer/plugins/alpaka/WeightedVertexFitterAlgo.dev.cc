@@ -15,13 +15,14 @@ namespace ALPAKA_ACCELERATOR_NAMESPACE {
     ALPAKA_FN_ACC void operator()(const Acc1D& acc,
                                   const reco::TrackForVertexDeviceCollection::ConstView tracks,
                                   reco::VertexDeviceCollection::View vertices,
+				  reco::TransientVertexCollection::View transientVertices,
                                   BeamSpotPOD const* beamSpot,
                                   bool useBeamSpotConstraint) const {
 #ifdef DEBUG_RECOVERTEX_PRIMARYVERTEXPRODUCER_FITTERALGO
       if (once_per_block(acc)) {
         printf("[WeightedVertexFitterAlgo::FitVertices()] In Vertex 0, %i tracks\n", vertices[0].ntracks());
         for (int itrackInVertex = 0; itrackInVertex < vertices[0].ntracks(); itrackInVertex++) {
-          int itrack = vertices[0].track_id()[itrackInVertex];
+          int itrack = transientVertices[0].track_id()[itrackInVertex];
           printf("[WeightedVertexFitterAlgo::FitVertices()] Tracks: %i, %1.9f, %1.9f, %1.9f, %1.9f, %1.9f\n",
                  itrack,
                  tracks[itrack].x(),
@@ -83,7 +84,7 @@ namespace ALPAKA_ACCELERATOR_NAMESPACE {
           float errz = 0.;
 
           for (int itrackInVertex = 0; itrackInVertex < vertices[i].ntracks(); itrackInVertex++) {
-            int itrack = vertices[i].track_id()[itrackInVertex];
+            int itrack = transientVertices[i].track_id()[itrackInVertex];
             const float dxy2 = useBeamSpotConstraint ? tracks[itrack].dxy2() : tracks[itrack].dxy2AtIP();
             float wxy = dxy2 <= precisionsq ? 1. / precisionsq : 1. / dxy2;
             float wz = tracks[itrack].dz2() <= precisionsq ? 1. / precisionsq : 1. / tracks[itrack].dz2();
@@ -150,7 +151,7 @@ namespace ALPAKA_ACCELERATOR_NAMESPACE {
             z = 0.;
             ndof = 0;
             for (int itrackInVertex = 0; itrackInVertex < vertices[i].ntracks(); itrackInVertex++) {
-              int itrack = vertices[i].track_id()[itrackInVertex];
+              int itrack = transientVertices[i].track_id()[itrackInVertex];
               // Position (ref point) of the track
               double tx = tracks[itrack].x();
               double ty = tracks[itrack].y();
@@ -200,11 +201,11 @@ namespace ALPAKA_ACCELERATOR_NAMESPACE {
                   ((tz - old_z) * (tz - old_z) / (1 / wz + errz) <
                    muSquare)) {  // I.e., old coordinates of PCA are within 3 sigma of current vertex position, keep the track
                 ndof += 1;
-                vertices[i].track_weight()[itrackInVertex] = 1;
+                transientVertices[i].track_weight()[itrackInVertex] = 1;
                 s_wx += wx;
                 s_wz += wz;
               } else {  // Otherwise, discard track
-                vertices[i].track_weight()[itrackInVertex] = 0;
+                transientVertices[i].track_weight()[itrackInVertex] = 0;
                 wx = 0.;
                 wz = 0.;
               }
@@ -313,7 +314,7 @@ namespace ALPAKA_ACCELERATOR_NAMESPACE {
           // Last get the chi square of the final vertex fit
           double chi2 = 0.;
           for (int itrackInVertex = 0; itrackInVertex < vertices[i].ntracks(); itrackInVertex++) {
-            int itrack = vertices[i].track_id()[itrackInVertex];
+            int itrack = transientVertices[i].track_id()[itrackInVertex];
             // Position (ref point) of the track
             float tx = tracks[itrack].x();
             float ty = tracks[itrack].y();
@@ -347,6 +348,44 @@ namespace ALPAKA_ACCELERATOR_NAMESPACE {
     }  // operator()
   };  // class FitVertices
 
+
+
+  // Copies the track lists of the good vertices from the dense per-vertex scratch to the compact jagged list that is put out
+  class CompactVertexTracks {
+  public:
+    template <alpaka::concepts::Acc TAcc>
+    ALPAKA_FN_ACC void operator()(const TAcc& acc,
+                                  reco::VertexDeviceCollection::View vertices,
+                                  reco::TransientVertexCollection::ConstView transientVertices,
+                                  reco::VertexTrackDeviceCollection::View vertexTracks) const {
+      const int nTrueVertex = vertices[0].nV();
+      const int capacity = vertexTracks.metadata().size();
+      if (once_per_block(acc)) {
+        int offset = 0;
+        for (int i = 0; i < nTrueVertex; i++) {
+          const int ivertex = vertices[i].order();
+          vertices[ivertex].first_track() = offset;
+          if (not vertices[ivertex].isGood())
+            continue;
+          if (offset + vertices[ivertex].ntracks() > capacity)
+            vertices[ivertex].ntracks() = capacity - offset;
+          offset += vertices[ivertex].ntracks();
+        }
+      }
+      alpaka::syncBlockThreads(acc);
+      for (auto i : uniform_elements(acc, nTrueVertex)) {
+        const int ivertex = vertices[i].order();
+        if (not vertices[ivertex].isGood())
+          continue;
+        const int first = vertices[ivertex].first_track();
+        for (int it = 0; it < vertices[ivertex].ntracks(); it++) {
+          vertexTracks[first + it].track_id() = transientVertices[ivertex].track_id()[it];
+          vertexTracks[first + it].track_weight() = transientVertices[ivertex].track_weight()[it];
+        }
+      }
+    }
+  };  // class CompactVertexTracks
+
   WeightedVertexFitterAlgo::WeightedVertexFitterAlgo(Queue& queue) {
     // Set fitter parameters, nothing right now
   }  // WeightedVertexFitterAlgo::WeightedVertexFitterAlgo
@@ -354,6 +393,8 @@ namespace ALPAKA_ACCELERATOR_NAMESPACE {
   void WeightedVertexFitterAlgo::fit(Queue& queue,
                                      const reco::TrackForVertexDeviceCollection& deviceTrack,
                                      reco::VertexDeviceCollection& deviceVertex,
+				     reco::TransientVertexCollection& transientVertex,
+				     reco::VertexTrackDeviceCollection& vertexTracks,
                                      const BeamSpotDevice& deviceBeamSpot,
                                      const bool useBeamSpotConstraint) {
     const int nVertexToFit =
@@ -365,7 +406,14 @@ namespace ALPAKA_ACCELERATOR_NAMESPACE {
                         FitVertices{},
                         deviceTrack.view(),
                         deviceVertex.view(),
+			transientVertex.view(),
                         deviceBeamSpot.data(),
                         useBeamSpotConstraint);
+    alpaka::exec<Acc1D>(queue,
+                        make_workdiv<Acc1D>(1, threadsPerBlock),
+                        CompactVertexTracks{},
+                        deviceVertex.view(),
+                        transientVertex.const_view(),
+                        vertexTracks.view());
   }  // WeightedVertexFitterAlgo::fit
 }  // namespace ALPAKA_ACCELERATOR_NAMESPACE
