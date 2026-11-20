@@ -21,7 +21,7 @@ namespace ALPAKA_ACCELERATOR_NAMESPACE {
     void fit(Queue& queue,
              const reco::TrackForVertexDeviceCollection& deviceTrack,
              reco::VertexDeviceCollection& deviceVertex,
-	     reco::TransientVertexCollection& transientVertices,
+             reco::TransientVertexCollection& transientVertices,
              reco::VertexTrackDeviceCollection& vertexTracks,
              const BeamSpotDevice& deviceBeamSpot,
              const bool useBeamSpotConstraint);

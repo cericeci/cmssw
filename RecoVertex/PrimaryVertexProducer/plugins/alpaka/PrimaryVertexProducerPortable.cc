@@ -43,7 +43,7 @@ namespace ALPAKA_ACCELERATOR_NAMESPACE {
                         .dzCutOff = tkClusConfig.getParameter<double>("dzCutOff"),
                         .uniquetrkweight = tkClusConfig.getParameter<double>("uniquetrkweight"),
                         .uniquetrkminp = tkClusConfig.getParameter<double>("uniquetrkminp"),
-			.mintrkweight = tkClusConfig.getParameter<double>("mintrkweight"),
+                        .mintrkweight = tkClusConfig.getParameter<double>("mintrkweight"),
                         .zmerge = tkClusConfig.getParameter<double>("zmerge"),
                         .zrange = tkClusConfig.getParameter<double>("zrange"),
                         .convergence_mode = tkClusConfig.getParameter<int>("convergence_mode"),
@@ -72,7 +72,7 @@ namespace ALPAKA_ACCELERATOR_NAMESPACE {
       transientVertex.zeroInitialise(iEvent.queue());
 
       reco::VertexTrackDeviceCollection vertexTracks(iEvent.queue(),
-                                               nBlocks * blockSize_);  // compact track for minimal output
+                                                     nBlocks * blockSize_);  // compact track for minimal output
 
       // run the algorithm
       //// First create the individual blocks
@@ -81,16 +81,48 @@ namespace ALPAKA_ACCELERATOR_NAMESPACE {
       // Need to have the blocks created before launching the next step
       //// Then run the clusterizer per blocks
       DAInBlocksClusterizerAlgo clusterizerKernel_{iEvent.queue(), blockSize_};
-      clusterizerKernel_.clusterize(iEvent.queue(), tracksInBlocks, transientTracks, deviceVertex, transientVertex, clusterParams_, nBlocks, blockSize_);
-      clusterizerKernel_.resplit_tracks(
-          iEvent.queue(), tracksInBlocks, transientTracks, deviceVertex, transientVertex, clusterParams_, nBlocks, blockSize_);
-      clusterizerKernel_.reject_outliers(
-          iEvent.queue(), tracksInBlocks, transientTracks, deviceVertex, transientVertex, clusterParams_, nBlocks, blockSize_);
+      clusterizerKernel_.clusterize(iEvent.queue(),
+                                    tracksInBlocks,
+                                    transientTracks,
+                                    deviceVertex,
+                                    transientVertex,
+                                    clusterParams_,
+                                    nBlocks,
+                                    blockSize_);
+      clusterizerKernel_.resplit_tracks(iEvent.queue(),
+                                        tracksInBlocks,
+                                        transientTracks,
+                                        deviceVertex,
+                                        transientVertex,
+                                        clusterParams_,
+                                        nBlocks,
+                                        blockSize_);
+      clusterizerKernel_.reject_outliers(iEvent.queue(),
+                                         tracksInBlocks,
+                                         transientTracks,
+                                         deviceVertex,
+                                         transientVertex,
+                                         clusterParams_,
+                                         nBlocks,
+                                         blockSize_);
       // Need to have all vertex before arbitrating and deciding what we keep
-      clusterizerKernel_.arbitrate(iEvent.queue(), tracksInBlocks, transientTracks, deviceVertex, transientVertex, clusterParams_, nBlocks, blockSize_);
+      clusterizerKernel_.arbitrate(iEvent.queue(),
+                                   tracksInBlocks,
+                                   transientTracks,
+                                   deviceVertex,
+                                   transientVertex,
+                                   clusterParams_,
+                                   nBlocks,
+                                   blockSize_);
       //// And then fit
       WeightedVertexFitterAlgo fitterKernel_{iEvent.queue()};
-      fitterKernel_.fit(iEvent.queue(), tracksInBlocks, deviceVertex, transientVertex, vertexTracks, beamSpot, fitterParams_.useBeamSpotConstraint);
+      fitterKernel_.fit(iEvent.queue(),
+                        tracksInBlocks,
+                        deviceVertex,
+                        transientVertex,
+                        vertexTracks,
+                        beamSpot,
+                        fitterParams_.useBeamSpotConstraint);
       // Put the vertices in the event as a portable collection
       iEvent.emplace(devicePutToken_, std::move(deviceVertex));
       iEvent.emplace(tracksInBlocksPutToken_, std::move(tracksInBlocks));

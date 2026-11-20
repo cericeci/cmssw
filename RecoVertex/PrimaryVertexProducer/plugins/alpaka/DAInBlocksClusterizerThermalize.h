@@ -16,17 +16,18 @@ namespace ALPAKA_ACCELERATOR_NAMESPACE {
   // Device functions //
   //////////////////////
 
-  ALPAKA_FN_ACC __attribute__((noinline))  static void thermalize(const Acc1D& acc,
-                                       reco::TrackForVertexDeviceCollection::View tracks,
-				       reco::TransientTracksForVertexCollection::View transientTracks,
-                                       reco::VertexDeviceCollection::View vertices,
-				       reco::TransientVertexCollection::View transientVertices,
-                                       DAInBlocksClusterParameters const cParams,
-                                       double& osumtkwt,
-                                       double& beta,
-                                       double delta_highT,
-                                       double rho0,
-                                       int trackBlockSize) {
+  ALPAKA_FN_ACC __attribute__((noinline)) static void thermalize(
+      const Acc1D& acc,
+      reco::TrackForVertexDeviceCollection::View tracks,
+      reco::TransientTracksForVertexCollection::View transientTracks,
+      reco::VertexDeviceCollection::View vertices,
+      reco::TransientVertexCollection::View transientVertices,
+      DAInBlocksClusterParameters const cParams,
+      double& osumtkwt,
+      double& beta,
+      double delta_highT,
+      double rho0,
+      int trackBlockSize) {
     // At a fixed temperature, iterate vertex position update until stable
     int blockIdx = alpaka::getIdx<alpaka::Grid, alpaka::Blocks>(acc)[0u];
     int maxVerticesPerBlock = (int)1024 / alpaka::getWorkDiv<alpaka::Grid, alpaka::Blocks>(acc)[0u];
@@ -58,25 +59,35 @@ namespace ALPAKA_ACCELERATOR_NAMESPACE {
                niter);
       }
 #endif
-      update(acc, tracks, transientTracks, vertices, transientVertices, cParams, osumtkwt, beta, rho0, false, trackBlockSize);
+      update(acc,
+             tracks,
+             transientTracks,
+             vertices,
+             transientVertices,
+             cParams,
+             osumtkwt,
+             beta,
+             rho0,
+             false,
+             trackBlockSize);
       double dmax = 0.;
       for (int ivertexO = maxVerticesPerBlock * blockIdx;
            ivertexO < maxVerticesPerBlock * blockIdx + vertices[blockIdx].nV();
            ivertexO++) {
         int ivertex = vertices[ivertexO].order();
-        if (alpaka::math::abs(acc,transientVertices[ivertex].aux1()) >= dmax)
-          dmax = alpaka::math::abs(acc,transientVertices[ivertex].aux1());
+        if (alpaka::math::abs(acc, transientVertices[ivertex].aux1()) >= dmax)
+          dmax = alpaka::math::abs(acc, transientVertices[ivertex].aux1());
       }
       delta_sum_range += dmax;
       // If a vertex moved too much we reassign
       if (delta_sum_range > zrange_min) {
-	bool reassign = false;
-          for (int k = 0; k < vertices[blockIdx].nV(); k++) {
-            if (alpaka::math::abs(
-                    acc, vertices[vertices[maxVerticesPerBlock * blockIdx + k].order()].z() - z0[k]) > zrange_min) {
-              reassign = true;
-              break;
-            }
+        bool reassign = false;
+        for (int k = 0; k < vertices[blockIdx].nV(); k++) {
+          if (alpaka::math::abs(acc, vertices[vertices[maxVerticesPerBlock * blockIdx + k].order()].z() - z0[k]) >
+              zrange_min) {
+            reassign = true;
+            break;
+          }
         }
 #ifdef DEBUG_RECOVERTEX_PRIMARYVERTEXPRODUCER_CLUSTERIZERALGO
         if (once_per_block(acc)) {
@@ -91,18 +102,29 @@ namespace ALPAKA_ACCELERATOR_NAMESPACE {
         }
 #endif
         if (reassign) {
-          set_vtx_range(acc, tracks, transientTracks, vertices, transientVertices, cParams, osumtkwt, beta, trackBlockSize);
+          set_vtx_range(
+              acc, tracks, transientTracks, vertices, transientVertices, cParams, osumtkwt, beta, trackBlockSize);
           delta_sum_range = 0.;
           alpaka::syncBlockThreads(acc);
           if (once_per_block(acc)) {
             for (int k = 0; k < vertices[blockIdx].nV(); k++)
               z0[k] = vertices[vertices[maxVerticesPerBlock * blockIdx + k].order()].z();
           }
-          alpaka::syncBlockThreads(acc);	  
-	}
+          alpaka::syncBlockThreads(acc);
+        }
       }
       if (dmax < delta_max) {
-        update(acc, tracks, transientTracks, vertices, transientVertices, cParams, osumtkwt, beta, 0.0, true, trackBlockSize);
+        update(acc,
+               tracks,
+               transientTracks,
+               vertices,
+               transientVertices,
+               cParams,
+               osumtkwt,
+               beta,
+               0.0,
+               true,
+               trackBlockSize);
 
 #ifdef DEBUG_RECOVERTEX_PRIMARYVERTEXPRODUCER_CLUSTERIZERALGO
         if (once_per_block(acc)) {

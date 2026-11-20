@@ -17,26 +17,28 @@ namespace ALPAKA_ACCELERATOR_NAMESPACE {
   // Device functions //
   //////////////////////
 
-  ALPAKA_FN_ACC __attribute__((noinline)) static void split(const Acc1D& acc,
-                                  reco::TrackForVertexDeviceCollection::View tracks,
-				  reco::TransientTracksForVertexCollection::View transientTracks,
-                                  reco::VertexDeviceCollection::View vertices,
-				  reco::TransientVertexCollection::View transientVertices,
-                                  DAInBlocksClusterParameters const cParams,
-                                  double& osumtkwt,
-                                  double& beta,
-                                  double threshold,
-                                  int trackBlockSize) {
+  ALPAKA_FN_ACC __attribute__((noinline)) static void split(
+      const Acc1D& acc,
+      reco::TrackForVertexDeviceCollection::View tracks,
+      reco::TransientTracksForVertexCollection::View transientTracks,
+      reco::VertexDeviceCollection::View vertices,
+      reco::TransientVertexCollection::View transientVertices,
+      DAInBlocksClusterParameters const cParams,
+      double& osumtkwt,
+      double& beta,
+      double threshold,
+      int trackBlockSize) {
     int blockIdx = alpaka::getIdx<alpaka::Grid, alpaka::Blocks>(acc)[0u];
     int maxVerticesPerBlock = (int)1024 / alpaka::getWorkDiv<alpaka::Grid, alpaka::Blocks>(acc)[0u];
-    update(acc, tracks, transientTracks, vertices, transientVertices, cParams, osumtkwt, beta, 0.0, true, trackBlockSize);
+    update(
+        acc, tracks, transientTracks, vertices, transientVertices, cParams, osumtkwt, beta, 0.0, true, trackBlockSize);
     double epsilon = 1e-3;
     int nprev = vertices[blockIdx].nV();
     // Set critical T for all vertices
     for (int ivertexO : independent_group_elements(acc, vertices[blockIdx].nV())) {
-        int ivertex = vertices[maxVerticesPerBlock * blockIdx + ivertexO].order();
-        double Tc = 2 * transientVertices[ivertex].swE() / transientVertices[ivertex].sw();
-        transientVertices[ivertex].aux1() = Tc;
+      int ivertex = vertices[maxVerticesPerBlock * blockIdx + ivertexO].order();
+      double Tc = 2 * transientVertices[ivertex].swE() / transientVertices[ivertex].sw();
+      transientVertices[ivertex].aux1() = Tc;
     }
     alpaka::syncBlockThreads(acc);
     auto& critical_temp = alpaka::declareSharedVar<float[128], __COUNTER__>(acc);
@@ -57,7 +59,7 @@ namespace ALPAKA_ACCELERATOR_NAMESPACE {
            ++ivertexO) {
         int ivertex = vertices[ivertexO].order();
         if (transientVertices[ivertex].aux1() * beta > threshold) {
-          critical_temp[ncritical] = alpaka::math::abs(acc,transientVertices[ivertex].aux1());
+          critical_temp[ncritical] = alpaka::math::abs(acc, transientVertices[ivertex].aux1());
           critical_index[ncritical] = ivertexO;
           ncritical++;
           if (ncritical > 128)
@@ -86,7 +88,7 @@ namespace ALPAKA_ACCELERATOR_NAMESPACE {
             ikO = sort1;
           }
         }
-	critical_temp[ikO] = -1.;
+        critical_temp[ikO] = -1.;
       }
       alpaka::syncBlockThreads(acc);
       critical_temp[ikO] = -1.;
@@ -114,31 +116,33 @@ namespace ALPAKA_ACCELERATOR_NAMESPACE {
       }
       alpaka::syncBlockThreads(acc);
       for (int itrackO : independent_group_elements(acc, trackBlockSize)) {
-          int itrack = itrackO + blockIdx * trackBlockSize;
-          if (transientTracks[itrack].sum_Z() > 1e-40) {
-            // winner-takes-all, usually overestimates splitting
-            double tl = tracks[itrack].z() < vertices[ivertex].z() ? 1. : 0.;
-            double tr = 1. - tl;
-            // soften it, especially at low T
-            double arg = (tracks[itrack].z() - vertices[ivertex].z()) * alpaka::math::sqrt(acc, (beta)*tracks[itrack].oneoverdz2());
-            if (alpaka::math::abs(acc,arg) < 20) {
-              double t = alpaka::math::exp(acc,-arg);
-              tl = t / (t + 1.);
-              tr = 1 / (t + 1.);
-            }
-            // Recompute split vertex quantities
-            double p = transientVertices[ivertex].rho() * tracks[itrack].weight() *
-                       alpaka::math::exp(acc, -(beta) * (tracks[itrack].z() - vertices[ivertex].z()) *
-                           (tracks[itrack].z() - vertices[ivertex].z()) * tracks[itrack].oneoverdz2()) /
-                       transientTracks[itrack].sum_Z();
-            double w = p * tracks[itrack].oneoverdz2();
-            alpaka::atomicAdd(acc, &p1, p * tl, alpaka::hierarchy::Threads{});
-            alpaka::atomicAdd(acc, &p2, p * tr, alpaka::hierarchy::Threads{});
-            alpaka::atomicAdd(acc, &z1, w * tl * tracks[itrack].z(), alpaka::hierarchy::Threads{});
-            alpaka::atomicAdd(acc, &z2, w * tr * tracks[itrack].z(), alpaka::hierarchy::Threads{});
-            alpaka::atomicAdd(acc, &w1, w * tl, alpaka::hierarchy::Threads{});
-            alpaka::atomicAdd(acc, &w2, w * tr, alpaka::hierarchy::Threads{});
+        int itrack = itrackO + blockIdx * trackBlockSize;
+        if (transientTracks[itrack].sum_Z() > 1e-40) {
+          // winner-takes-all, usually overestimates splitting
+          double tl = tracks[itrack].z() < vertices[ivertex].z() ? 1. : 0.;
+          double tr = 1. - tl;
+          // soften it, especially at low T
+          double arg = (tracks[itrack].z() - vertices[ivertex].z()) *
+                       alpaka::math::sqrt(acc, (beta)*tracks[itrack].oneoverdz2());
+          if (alpaka::math::abs(acc, arg) < 20) {
+            double t = alpaka::math::exp(acc, -arg);
+            tl = t / (t + 1.);
+            tr = 1 / (t + 1.);
           }
+          // Recompute split vertex quantities
+          double p = transientVertices[ivertex].rho() * tracks[itrack].weight() *
+                     alpaka::math::exp(acc,
+                                       -(beta) * (tracks[itrack].z() - vertices[ivertex].z()) *
+                                           (tracks[itrack].z() - vertices[ivertex].z()) * tracks[itrack].oneoverdz2()) /
+                     transientTracks[itrack].sum_Z();
+          double w = p * tracks[itrack].oneoverdz2();
+          alpaka::atomicAdd(acc, &p1, p * tl, alpaka::hierarchy::Threads{});
+          alpaka::atomicAdd(acc, &p2, p * tr, alpaka::hierarchy::Threads{});
+          alpaka::atomicAdd(acc, &z1, w * tl * tracks[itrack].z(), alpaka::hierarchy::Threads{});
+          alpaka::atomicAdd(acc, &z2, w * tr * tracks[itrack].z(), alpaka::hierarchy::Threads{});
+          alpaka::atomicAdd(acc, &w1, w * tl, alpaka::hierarchy::Threads{});
+          alpaka::atomicAdd(acc, &w2, w * tr, alpaka::hierarchy::Threads{});
+        }
       }
       alpaka::syncBlockThreads(acc);
 #ifdef DEBUG_RECOVERTEX_PRIMARYVERTEXPRODUCER_CLUSTERIZERALGO
@@ -196,9 +200,9 @@ namespace ALPAKA_ACCELERATOR_NAMESPACE {
 #endif
       bool& doSplit = alpaka::declareSharedVar<bool, __COUNTER__>(acc);
       if (once_per_block(acc)) {
-          const double pk1 = p1 * transientVertices[ivertex].rho() / (p1 + p2);
-          const double pk2 = p2 * transientVertices[ivertex].rho() / (p1 + p2);
-          doSplit = ((z2 - z1) > epsilon) && alpaka::math::isfinite(acc, pk1) && alpaka::math::isfinite(acc, pk2);
+        const double pk1 = p1 * transientVertices[ivertex].rho() / (p1 + p2);
+        const double pk2 = p2 * transientVertices[ivertex].rho() / (p1 + p2);
+        doSplit = ((z2 - z1) > epsilon) && alpaka::math::isfinite(acc, pk1) && alpaka::math::isfinite(acc, pk2);
       }
       alpaka::syncBlockThreads(acc);
       if (!doSplit)
@@ -246,11 +250,12 @@ namespace ALPAKA_ACCELERATOR_NAMESPACE {
       alpaka::syncBlockThreads(acc);
       // Now, update kmin/kmax for all tracks
       for (int itrackO : independent_group_elements(acc, trackBlockSize)) {
-          int itrack = itrackO + blockIdx * trackBlockSize;
-          if (transientTracks[itrack].kmin() > ivertexO)
-            transientTracks[itrack].kmin()++;
-          if ((transientTracks[itrack].kmax() >= ivertexO) || (transientTracks[itrack].kmax() == transientTracks[itrack].kmin()))
-            transientTracks[itrack].kmax()++;
+        int itrack = itrackO + blockIdx * trackBlockSize;
+        if (transientTracks[itrack].kmin() > ivertexO)
+          transientTracks[itrack].kmin()++;
+        if ((transientTracks[itrack].kmax() >= ivertexO) ||
+            (transientTracks[itrack].kmax() == transientTracks[itrack].kmin()))
+          transientTracks[itrack].kmax()++;
       }
       nprev = vertices[blockIdx].nV();
       if (once_per_block(acc)) {

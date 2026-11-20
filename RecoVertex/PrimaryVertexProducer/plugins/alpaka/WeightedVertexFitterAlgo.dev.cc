@@ -15,7 +15,7 @@ namespace ALPAKA_ACCELERATOR_NAMESPACE {
     ALPAKA_FN_ACC void operator()(const Acc1D& acc,
                                   const reco::TrackForVertexDeviceCollection::ConstView tracks,
                                   reco::VertexDeviceCollection::View vertices,
-				  reco::TransientVertexCollection::View transientVertices,
+                                  reco::TransientVertexCollection::View transientVertices,
                                   BeamSpotPOD const* beamSpot,
                                   bool useBeamSpotConstraint) const {
 #ifdef DEBUG_RECOVERTEX_PRIMARYVERTEXPRODUCER_FITTERALGO
@@ -48,8 +48,10 @@ namespace ALPAKA_ACCELERATOR_NAMESPACE {
       float bsx = 0.;
       float bsy = 0.;
       if (useBeamSpotConstraint) {
-        bserrx = beamSpot->beamWidthX < precisionsq ? 1. / (precisionsq) : 1. / (beamSpot->beamWidthX*beamSpot->beamWidthX);
-        bserry = beamSpot->beamWidthY < precisionsq ? 1. / (precisionsq) : 1. / (beamSpot->beamWidthY*beamSpot->beamWidthY);
+        bserrx = beamSpot->beamWidthX < precisionsq ? 1. / (precisionsq)
+                                                    : 1. / (beamSpot->beamWidthX * beamSpot->beamWidthX);
+        bserry = beamSpot->beamWidthY < precisionsq ? 1. / (precisionsq)
+                                                    : 1. / (beamSpot->beamWidthY * beamSpot->beamWidthY);
         bsx = beamSpot->x;
         bsy = beamSpot->y;
         corr_x = 1.0;
@@ -67,9 +69,9 @@ namespace ALPAKA_ACCELERATOR_NAMESPACE {
                    nTrueVertex,
                    alpaka::warp::getSize(
                        acc)))) {  // By construction nTrueVertex <= 1024, so this will always be a 1 thread to 2 vertex assignment tops
-	
+
         if (iO < nTrueVertex) {
-	  int i = vertices[iO].order();
+          int i = vertices[iO].order();
           if (not(vertices[i].isGood()))
             continue;  // If vertex was killed before, just skip
                        // Initialize positions and errors to 0
@@ -132,7 +134,7 @@ namespace ALPAKA_ACCELERATOR_NAMESPACE {
           float old_x;
           float old_y;
           float old_z;
-	  bool fitFailed = false;
+          bool fitFailed = false;
           while ((niter++) < maxIterations) {
 #ifdef DEBUG_RECOVERTEX_PRIMARYVERTEXPRODUCER_FITTERALGO
             printf("[WeightedVertexFitterAlgo::FitVertices()] At iteration %i, errs are %1.15f %1.15f %1.15f\n",
@@ -248,9 +250,9 @@ namespace ALPAKA_ACCELERATOR_NAMESPACE {
             float s_wy = s_wx;
             s_wx += bserrx;
             s_wy += bserry;
-	    if (s_wx == 0. || s_wy == 0. || s_wz == 0.) {
-                fitFailed = true;
-                break;
+            if (s_wx == 0. || s_wy == 0. || s_wz == 0.) {
+              fitFailed = true;
+              break;
             }
 #ifdef DEBUG_RECOVERTEX_PRIMARYVERTEXPRODUCER_FITTERALGO
             printf(
@@ -295,7 +297,7 @@ namespace ALPAKA_ACCELERATOR_NAMESPACE {
               break;  // If good enough, stop the iterations
           }  // end while
           // Assign everything back in global memory to get the fitted vertex!
-	  
+
           if (fitFailed) {
             vertices[i].isGood() = false;
             continue;
@@ -348,8 +350,6 @@ namespace ALPAKA_ACCELERATOR_NAMESPACE {
     }  // operator()
   };  // class FitVertices
 
-
-
   // Copies the track lists of the good vertices from the dense per-vertex scratch to the compact jagged list that is put out
   class CompactVertexTracks {
   public:
@@ -393,8 +393,8 @@ namespace ALPAKA_ACCELERATOR_NAMESPACE {
   void WeightedVertexFitterAlgo::fit(Queue& queue,
                                      const reco::TrackForVertexDeviceCollection& deviceTrack,
                                      reco::VertexDeviceCollection& deviceVertex,
-				     reco::TransientVertexCollection& transientVertex,
-				     reco::VertexTrackDeviceCollection& vertexTracks,
+                                     reco::TransientVertexCollection& transientVertex,
+                                     reco::VertexTrackDeviceCollection& vertexTracks,
                                      const BeamSpotDevice& deviceBeamSpot,
                                      const bool useBeamSpotConstraint) {
     const int nVertexToFit =
@@ -406,7 +406,7 @@ namespace ALPAKA_ACCELERATOR_NAMESPACE {
                         FitVertices{},
                         deviceTrack.view(),
                         deviceVertex.view(),
-			transientVertex.view(),
+                        transientVertex.view(),
                         deviceBeamSpot.data(),
                         useBeamSpotConstraint);
     alpaka::exec<Acc1D>(queue,

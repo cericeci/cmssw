@@ -29,7 +29,7 @@ public:
       : portableVertexToken_(consumes(config.getParameter<edm::InputTag>("soaVertex"))),
         soaTracksInBlocksToken_(consumes(config.getParameter<edm::InputTag>("soaVertex"))),
         soaVertexTracksToken_(consumes(config.getParameter<edm::InputTag>("soaVertex"))),
-	recoTrackToken_(consumes(config.getParameter<edm::InputTag>("srcTrack"))),
+        recoTrackToken_(consumes(config.getParameter<edm::InputTag>("srcTrack"))),
         recoVertexToken_(produces<reco::VertexCollection>()) {}
 
   static void fillDescriptions(edm::ConfigurationDescriptions& descriptions) {
@@ -55,7 +55,8 @@ void RecoVertexFromSoAProducer::produce(edm::StreamID, edm::Event& iEvent, const
   const reco::VertexHostCollection::ConstView& hostVertexView = hostVertex.const_view();
   const reco::TrackForVertexHostCollection& hostTracksInBlocks = iEvent.get(soaTracksInBlocksToken_);
   const reco::TrackForVertexHostCollection::ConstView& hostTracksInBlocksView = hostTracksInBlocks.const_view();
-  const ::reco::VertexTrackHostCollection::ConstView& hostVertexTracksView = iEvent.get(soaVertexTracksToken_).const_view();
+  const ::reco::VertexTrackHostCollection::ConstView& hostVertexTracksView =
+      iEvent.get(soaVertexTracksToken_).const_view();
   // Note that we need reco::Tracks for building the track Reference vector inside the reco::Vertex
   auto tracks = iEvent.getHandle(recoTrackToken_);
 

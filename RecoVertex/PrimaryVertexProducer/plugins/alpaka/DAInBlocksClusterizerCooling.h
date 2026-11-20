@@ -18,15 +18,16 @@ namespace ALPAKA_ACCELERATOR_NAMESPACE {
   // Device functions //
   //////////////////////
 
-  ALPAKA_FN_ACC __attribute__((noinline)) static void coolingWhileSplitting(const Acc1D& acc,
-                                                  reco::TrackForVertexDeviceCollection::View tracks,
-						  reco::TransientTracksForVertexCollection::View transientTracks,
-                                                  reco::VertexDeviceCollection::View vertices,
-						  reco::TransientVertexCollection::View transientVertices,
-                                                  DAInBlocksClusterParameters const cParams,
-                                                  double& osumtkwt,
-                                                  double& beta,
-                                                  int trackBlockSize) {
+  ALPAKA_FN_ACC __attribute__((noinline)) static void coolingWhileSplitting(
+      const Acc1D& acc,
+      reco::TrackForVertexDeviceCollection::View tracks,
+      reco::TransientTracksForVertexCollection::View transientTracks,
+      reco::VertexDeviceCollection::View vertices,
+      reco::TransientVertexCollection::View transientVertices,
+      DAInBlocksClusterParameters const cParams,
+      double& osumtkwt,
+      double& beta,
+      int trackBlockSize) {
     // Perform cooling of the deterministic annealing
     int blockIdx = alpaka::getIdx<alpaka::Grid, alpaka::Blocks>(acc)[0u];
     double betafreeze = (1. / cParams.Tmin) * alpaka::math::sqrt(acc, cParams.coolingFactor);
@@ -42,7 +43,17 @@ namespace ALPAKA_ACCELERATOR_NAMESPACE {
       while (nprev != vertices[blockIdx].nV()) {
         // If we are here, we merged before, keep merging until stable
         nprev = vertices[blockIdx].nV();
-        update(acc, tracks, transientTracks, vertices, transientVertices, cParams, osumtkwt, beta, 0.0, false, trackBlockSize);
+        update(acc,
+               tracks,
+               transientTracks,
+               vertices,
+               transientVertices,
+               cParams,
+               osumtkwt,
+               beta,
+               0.0,
+               false,
+               trackBlockSize);
         merge(acc, tracks, transientTracks, vertices, transientVertices, cParams, osumtkwt, beta, trackBlockSize);
       }  // end while after merging
       split(acc, tracks, transientTracks, vertices, transientVertices, cParams, osumtkwt, beta, 1.0, trackBlockSize);
@@ -51,21 +62,33 @@ namespace ALPAKA_ACCELERATOR_NAMESPACE {
         beta = beta / cParams.coolingFactor;
       }
       alpaka::syncBlockThreads(acc);
-      thermalize(acc, tracks, transientTracks, vertices, transientVertices, cParams, osumtkwt, beta, cParams.delta_highT, 0.0, trackBlockSize);
+      thermalize(acc,
+                 tracks,
+                 transientTracks,
+                 vertices,
+                 transientVertices,
+                 cParams,
+                 osumtkwt,
+                 beta,
+                 cParams.delta_highT,
+                 0.0,
+                 trackBlockSize);
     }
     set_vtx_range(acc, tracks, transientTracks, vertices, transientVertices, cParams, osumtkwt, beta, trackBlockSize);
-    update(acc, tracks, transientTracks, vertices, transientVertices, cParams, osumtkwt, beta, 0.0, false, trackBlockSize);
+    update(
+        acc, tracks, transientTracks, vertices, transientVertices, cParams, osumtkwt, beta, 0.0, false, trackBlockSize);
   }  // end coolingWhileSplitting
 
-  ALPAKA_FN_ACC __attribute__((noinline)) static void reMergeTracks(const Acc1D& acc,
-                                          reco::TrackForVertexDeviceCollection::View tracks,
-					  reco::TransientTracksForVertexCollection::View transientTracks,
-                                          reco::VertexDeviceCollection::View vertices,
-					  reco::TransientVertexCollection::View transientVertices,
-                                          DAInBlocksClusterParameters const cParams,
-                                          double& osumtkwt,
-                                          double& beta,
-                                          int trackBlockSize) {
+  ALPAKA_FN_ACC __attribute__((noinline)) static void reMergeTracks(
+      const Acc1D& acc,
+      reco::TrackForVertexDeviceCollection::View tracks,
+      reco::TransientTracksForVertexCollection::View transientTracks,
+      reco::VertexDeviceCollection::View vertices,
+      reco::TransientVertexCollection::View transientVertices,
+      DAInBlocksClusterParameters const cParams,
+      double& osumtkwt,
+      double& beta,
+      int trackBlockSize) {
     // After the cooling, we merge any closeby vertices
     int blockIdx = alpaka::getIdx<alpaka::Grid, alpaka::Blocks>(acc)[0u];
     int nprev = vertices[blockIdx].nV();
@@ -73,7 +96,8 @@ namespace ALPAKA_ACCELERATOR_NAMESPACE {
     while (nprev != vertices[blockIdx].nV()) {
       // Keep merging until stable
       set_vtx_range(acc, tracks, transientTracks, vertices, transientVertices, cParams, osumtkwt, beta, trackBlockSize);
-      update(acc, tracks, transientTracks, vertices, transientVertices, cParams, osumtkwt, beta, 0.0, false, trackBlockSize);
+      update(
+          acc, tracks, transientTracks, vertices, transientVertices, cParams, osumtkwt, beta, 0.0, false, trackBlockSize);
       nprev = vertices[blockIdx].nV();
       merge(acc, tracks, transientTracks, vertices, transientVertices, cParams, osumtkwt, beta, trackBlockSize);
     }  // end while

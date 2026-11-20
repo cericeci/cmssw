@@ -13,9 +13,9 @@ namespace ALPAKA_ACCELERATOR_NAMESPACE {
   public:
     ALPAKA_FN_ACC void operator()(const Acc1D& acc,
                                   reco::TrackForVertexDeviceCollection::View tracks,
-				  reco::TransientTracksForVertexCollection::View transientTracks,
+                                  reco::TransientTracksForVertexCollection::View transientTracks,
                                   reco::VertexDeviceCollection::View vertices,
-				  reco::TransientVertexCollection::View transientVertices,
+                                  reco::TransientVertexCollection::View transientVertices,
                                   DAInBlocksClusterParameters const cParams,
                                   double* beta_,
                                   double* osumtkwt_,
@@ -38,7 +38,8 @@ namespace ALPAKA_ACCELERATOR_NAMESPACE {
       }
 #endif
       // After splitting we might get some candidates that are very low quality/have very far away tracks
-      rejectOutliers(acc, tracks, transientTracks, vertices, transientVertices, cParams, osumtkwt, beta, trackBlockSize);
+      rejectOutliers(
+          acc, tracks, transientTracks, vertices, transientVertices, cParams, osumtkwt, beta, trackBlockSize);
 #ifdef DEBUG_RECOVERTEX_PRIMARYVERTEXPRODUCER_CLUSTERIZERALGO
       if (once_per_block(acc)) {
         printf("[DAInBlocksClusterizerAlgoRejectOutliers::operator()] End outlier rejection for block %i\n", blockIdx);
@@ -50,9 +51,9 @@ namespace ALPAKA_ACCELERATOR_NAMESPACE {
 
   void DAInBlocksClusterizerAlgo::reject_outliers(Queue& queue,
                                                   reco::TrackForVertexDeviceCollection& deviceTrack,
-						  reco::TransientTracksForVertexCollection& transientTrack,
+                                                  reco::TransientTracksForVertexCollection& transientTrack,
                                                   reco::VertexDeviceCollection& deviceVertex,
-						  reco::TransientVertexCollection& transientVertex,
+                                                  reco::TransientVertexCollection& transientVertex,
                                                   DAInBlocksClusterParameters const cParams,
                                                   int32_t nBlocks,
                                                   int32_t blockSize) {
@@ -61,9 +62,9 @@ namespace ALPAKA_ACCELERATOR_NAMESPACE {
                         make_workdiv<Acc1D>(blocks, blockSize),
                         RejectOutliersKernel{},
                         deviceTrack.view(),
-			transientTrack.view(),
+                        transientTrack.view(),
                         deviceVertex.view(),
-			transientVertex.view(),
+                        transientVertex.view(),
                         cParams,
                         beta_.data(),
                         osumtkwt_.data(),

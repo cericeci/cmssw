@@ -25,7 +25,7 @@ namespace reco {
 
       SOA_COLUMN(bool, isGood),
       SOA_COLUMN(int, order),
-	
+
       // Tracks associated to the vertex are first_track to first_track+ntracks explicit indexes are now a separate class so we don't carry it over among copies when not needed
       SOA_COLUMN(int, first_track),
       // Use entries for blocks

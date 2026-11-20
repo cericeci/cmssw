@@ -17,15 +17,16 @@ namespace ALPAKA_ACCELERATOR_NAMESPACE {
   // Device functions //
   //////////////////////
 
-  ALPAKA_FN_ACC __attribute__((noinline)) static void merge(const Acc1D& acc,
-                                  reco::TrackForVertexDeviceCollection::View tracks,
-				  reco::TransientTracksForVertexCollection::View transientTracks,
-                                  reco::VertexDeviceCollection::View vertices,
-				  reco::TransientVertexCollection::View transientVertices,
-                                  DAInBlocksClusterParameters const cParams,
-                                  double& osumtkwt,
-                                  double& beta,
-                                  int trackBlockSize) {
+  ALPAKA_FN_ACC __attribute__((noinline)) static void merge(
+      const Acc1D& acc,
+      reco::TrackForVertexDeviceCollection::View tracks,
+      reco::TransientTracksForVertexCollection::View transientTracks,
+      reco::VertexDeviceCollection::View vertices,
+      reco::TransientVertexCollection::View transientVertices,
+      DAInBlocksClusterParameters const cParams,
+      double& osumtkwt,
+      double& beta,
+      int trackBlockSize) {
     // If two vertex are too close together, merge them
     int blockIdx = alpaka::getIdx<alpaka::Grid, alpaka::Blocks>(acc)[0u];
     int maxVerticesPerBlock = (int)1024 / alpaka::getWorkDiv<alpaka::Grid, alpaka::Blocks>(acc)[0u];
@@ -37,11 +38,11 @@ namespace ALPAKA_ACCELERATOR_NAMESPACE {
 #endif
     if (nprev < 2)
       return;
-    for (int ivertexB : independent_group_elements(acc, vertices[blockIdx].nV()-1)) {
-	int ivertexO = maxVerticesPerBlock * blockIdx + ivertexB;
-        int ivertex = vertices[ivertexO].order();
-        int ivertexnext = vertices[ivertexO + 1].order();
-        transientVertices[ivertex].aux1() = alpaka::math::abs(acc, vertices[ivertex].z() - vertices[ivertexnext].z());
+    for (int ivertexB : independent_group_elements(acc, vertices[blockIdx].nV() - 1)) {
+      int ivertexO = maxVerticesPerBlock * blockIdx + ivertexB;
+      int ivertex = vertices[ivertexO].order();
+      int ivertexnext = vertices[ivertexO + 1].order();
+      transientVertices[ivertex].aux1() = alpaka::math::abs(acc, vertices[ivertex].z() - vertices[ivertexnext].z());
     }
     alpaka::syncBlockThreads(acc);
     // Sorter things
@@ -55,7 +56,7 @@ namespace ALPAKA_ACCELERATOR_NAMESPACE {
            ivertexO += 1) {
         int ivertex = vertices[ivertexO].order();
         if (transientVertices[ivertex].aux1() < cParams.zmerge) {  // i.e., if we are to split the vertex
-          critical_dist[ncritical] = alpaka::math::abs(acc,transientVertices[ivertex].aux1());
+          critical_dist[ncritical] = alpaka::math::abs(acc, transientVertices[ivertex].aux1());
           critical_index[ncritical] = ivertexO;
           ncritical++;
           if (ncritical > 128)
@@ -78,8 +79,8 @@ namespace ALPAKA_ACCELERATOR_NAMESPACE {
         return;
       } else {
         // All threads are running the same code, to know when to exit
-        if (once_per_block(acc)){
-	  ikO = 0;
+        if (once_per_block(acc)) {
+          ikO = 0;
           double minVal = 999999.;
           for (int sort1 = 0; sort1 < ncritical; ++sort1) {
             if (critical_dist[sort1] < minVal) {
@@ -87,7 +88,7 @@ namespace ALPAKA_ACCELERATOR_NAMESPACE {
               ikO = sort1;
             }
           }
-	  critical_dist[ikO] = 999999.;
+          critical_dist[ikO] = 999999.;
         }
         alpaka::syncBlockThreads(acc);
         int ivertexO = critical_index[ikO];
@@ -100,7 +101,7 @@ namespace ALPAKA_ACCELERATOR_NAMESPACE {
 #ifdef DEBUG_RECOVERTEX_PRIMARYVERTEXPRODUCER_CLUSTERIZERALGO
         if (once_per_block(acc)) {
           printf("[DAInBlocksClusterizerAlgo::merge()] BlockIdx %i, merge vertex %i into vertex %i\n",
-                  blockIdx,
+                 blockIdx,
                  ivertex,
                  ivertexnext);
         }
@@ -139,12 +140,13 @@ namespace ALPAKA_ACCELERATOR_NAMESPACE {
         }
         nprev = vertices[blockIdx].nV();  // And to the counter of previous vertices
         for (int itrackO : independent_group_elements(acc, trackBlockSize)) {
-            int itrack = itrackO + blockIdx * trackBlockSize;
-            if (transientTracks[itrack].kmax() > ivertexO + 1)
-              transientTracks[itrack].kmax()--;
-            if ((transientTracks[itrack].kmin() > ivertexO) || ((transientTracks[itrack].kmax() < (transientTracks[itrack].kmin() + 1)) &&
-                                                       (transientTracks[itrack].kmin() > maxVerticesPerBlock * blockIdx)))
-              transientTracks[itrack].kmin()--;
+          int itrack = itrackO + blockIdx * trackBlockSize;
+          if (transientTracks[itrack].kmax() > ivertexO + 1)
+            transientTracks[itrack].kmax()--;
+          if ((transientTracks[itrack].kmin() > ivertexO) ||
+              ((transientTracks[itrack].kmax() < (transientTracks[itrack].kmin() + 1)) &&
+               (transientTracks[itrack].kmin() > maxVerticesPerBlock * blockIdx)))
+            transientTracks[itrack].kmin()--;
         }
       }
       break;

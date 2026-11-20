@@ -37,34 +37,34 @@ namespace ALPAKA_ACCELERATOR_NAMESPACE {
 
     void clusterize(Queue& queue,
                     reco::TrackForVertexDeviceCollection& inputTracks,
-		    reco::TransientTracksForVertexCollection& transientTracks,
+                    reco::TransientTracksForVertexCollection& transientTracks,
                     reco::VertexDeviceCollection& deviceVertex,
-		    reco::TransientVertexCollection& transientVertices,
+                    reco::TransientVertexCollection& transientVertices,
                     DAInBlocksClusterParameters const cParams,
                     int32_t nBlocks,
                     int32_t blockSize);  // Clusterization
 
     void resplit_tracks(Queue& queue,
                         reco::TrackForVertexDeviceCollection& inputTracks,
-			reco::TransientTracksForVertexCollection& transientTracks,
+                        reco::TransientTracksForVertexCollection& transientTracks,
                         reco::VertexDeviceCollection& deviceVertex,
-			reco::TransientVertexCollection& transientVertices,
+                        reco::TransientVertexCollection& transientVertices,
                         DAInBlocksClusterParameters const cParams,
                         int32_t nBlocks,
                         int32_t blockSize);  // Clusterization
 
     void reject_outliers(Queue& queue,
                          reco::TrackForVertexDeviceCollection& inputTracks,
-			 reco::TransientTracksForVertexCollection& transientTracks,
+                         reco::TransientTracksForVertexCollection& transientTracks,
                          reco::VertexDeviceCollection& deviceVertex,
                          reco::TransientVertexCollection& transientVertices,
-			 DAInBlocksClusterParameters const cParams,
+                         DAInBlocksClusterParameters const cParams,
                          int32_t nBlocks,
                          int32_t blockSize);  // Clusterization
 
     void arbitrate(Queue& queue,
                    reco::TrackForVertexDeviceCollection& inputTracks,
-		   reco::TransientTracksForVertexCollection& transientTracks,
+                   reco::TransientTracksForVertexCollection& transientTracks,
                    reco::VertexDeviceCollection& deviceVertex,
                    reco::TransientVertexCollection& transientVertices,
                    DAInBlocksClusterParameters const cParams,

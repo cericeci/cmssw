@@ -31,18 +31,18 @@ namespace ALPAKA_ACCELERATOR_NAMESPACE {
    */
   struct TrackFilterParametersForVertexing {
     // Configurable filter parameters for the tracks
-    explicit TrackFilterParametersForVertexing(edm::ParameterSet const& config) :
-      maxSignificance(config.getParameter<double>("maxD0Significance")),
-      maxdxyError(config.getParameter<double>("maxD0Error")),
-      maxdzError(config.getParameter<double>("maxDzError")),
-      minpAtIP(config.getParameter<double>("minPt")),
-      maxetaAtIP(config.getParameter<double>("maxEta")),
-      maxchi2(config.getParameter<double>("maxNormalizedChi2")),
-      minpixelHits(config.getParameter<int>("minPixelLayersWithHits")),
-      mintrackerHits(config.getParameter<int>("minSiliconLayersWithHits")),
-      trackQuality(::reco::TrackBase::undefQuality),
-      vertexSize(config.getParameter<double>("vertexSize")),
-      d0CutOff(config.getParameter<double>("d0CutOff")) {
+    explicit TrackFilterParametersForVertexing(edm::ParameterSet const& config)
+        : maxSignificance(config.getParameter<double>("maxD0Significance")),
+          maxdxyError(config.getParameter<double>("maxD0Error")),
+          maxdzError(config.getParameter<double>("maxDzError")),
+          minpAtIP(config.getParameter<double>("minPt")),
+          maxetaAtIP(config.getParameter<double>("maxEta")),
+          maxchi2(config.getParameter<double>("maxNormalizedChi2")),
+          minpixelHits(config.getParameter<int>("minPixelLayersWithHits")),
+          mintrackerHits(config.getParameter<int>("minSiliconLayersWithHits")),
+          trackQuality(::reco::TrackBase::undefQuality),
+          vertexSize(config.getParameter<double>("vertexSize")),
+          d0CutOff(config.getParameter<double>("d0CutOff")) {
       std::string qualityClass = config.getParameter<std::string>("trackQuality");
       if (qualityClass != "any" && qualityClass != "Any" && qualityClass != "ANY" && !(qualityClass.empty()))
         trackQuality = ::reco::TrackBase::qualityByName(qualityClass);
@@ -171,8 +171,7 @@ namespace ALPAKA_ACCELERATOR_NAMESPACE {
     // Get this once instead of many times later
     const auto stateAtBeamLine = in.stateAtBeamLine();
     const auto transverseIP = stateAtBeamLine.transverseImpactParameter();
-    if ((transverseIP.significance() < params_.maxSignificance) &&
-        (transverseIP.error() < params_.maxdxyError) &&
+    if ((transverseIP.significance() < params_.maxSignificance) && (transverseIP.error() < params_.maxdxyError) &&
         (in.track().dzError() < params_.maxdzError) &&
         (in.impactPointState().globalMomentum().transverse() > params_.minpAtIP) &&
         (std::fabs(in.impactPointState().globalMomentum().eta()) < params_.maxetaAtIP) &&
@@ -183,8 +182,7 @@ namespace ALPAKA_ACCELERATOR_NAMESPACE {
       weight = 1.;
       if (params_.d0CutOff > 0) {
         // significance is measured in the transverse plane
-        double significance = transverseIP.value() /
-                              transverseIP.error();
+        double significance = transverseIP.value() / transverseIP.error();
         // weight is based on transverse displacement of the track
         weight = 1. / (1. + exp(std::pow(significance, 2) - std::pow(params_.d0CutOff, 2)));
       }

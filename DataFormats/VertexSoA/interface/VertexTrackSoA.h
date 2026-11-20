@@ -15,4 +15,3 @@ namespace reco {
 }  // namespace reco
 
 #endif  // DataFormats_VertexSoA_interface_VertexTrackSoA_h
-

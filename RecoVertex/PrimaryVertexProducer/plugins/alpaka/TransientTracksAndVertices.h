@@ -51,6 +51,6 @@ namespace reco {
 namespace ALPAKA_ACCELERATOR_NAMESPACE::reco {
   using TransientTracksForVertexCollection = PortableCollection<::reco::TransientTrackForVertexSoA>;
   using TransientVertexCollection = PortableCollection<::reco::TransientVertexSoA>;
-}  // namespace ALPAKA_ACCELERATOR_NAMESPACE
+}  // namespace ALPAKA_ACCELERATOR_NAMESPACE::reco
 
 #endif  // RecoVertex_PrimaryVertexProducer_plugins_alpaka_TransientTracksAndVertices_h
