@@ -578,6 +578,17 @@ upgradeWFs['lstOnGPUIters01TrackingOnlyAlpakaValidationLST'].offset = 0.713
 upgradeWFs['lstOnGPUIters01TrackingOnlyAlpakaValidationLST'].step3 = upgradeWFs['trackingOnly'].step3 | {
     '--procModifiers': 'alpakaValidationLST,trackingIters01,trackingLST',
 }
+# PV on GPU (if availaable)
+class UpgradeWorkflow_AlpakaValidationVertex(UpgradeWorkflow_lstOnGPUIters01VertexOnly):
+    pass
+
+upgradeWFs['AlpakaValidationVertex'] = deepcopy(upgradeWFs['lstOnGPUIters01TrackingOnly'])
+upgradeWFs['AlpakaValidationVertex'].suffix = '_AlpakaValidationVertex'
+upgradeWFs['AlpakaValidationVertex'].offset = 0.714
+upgradeWFs['AlpakaValidationVertex'].step3 = upgradeWFs['trackingOnly'].step3 | {
+    '--procModifiers': 'vertexInBlocksAlpaka',
+}
+
 
 #DeepCore seeding for JetCore iteration workflow
 class UpgradeWorkflow_seedingDeepCore(UpgradeWorkflow):
