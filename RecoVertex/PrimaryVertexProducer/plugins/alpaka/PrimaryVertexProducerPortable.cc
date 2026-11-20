@@ -27,6 +27,7 @@ namespace ALPAKA_ACCELERATOR_NAMESPACE {
       trackToken_ = consumes(config.getParameter<edm::InputTag>("TrackLabel"));
       beamSpotToken_ = consumes(config.getParameter<edm::InputTag>("BeamSpotLabel"));
       devicePutToken_ = produces();
+      tracksInBlocksPutToken_ = produces();
       blockSize_ = config.getParameter<int32_t>("blockSize");
       blockOverlap_ = config.getParameter<double>("blockOverlap");
       edm::ParameterSet tkClusConfig = config.getParameter<edm::ParameterSet>("TkClusParameters");
@@ -39,6 +40,7 @@ namespace ALPAKA_ACCELERATOR_NAMESPACE {
                         .dzCutOff = tkClusConfig.getParameter<double>("dzCutOff"),
                         .uniquetrkweight = tkClusConfig.getParameter<double>("uniquetrkweight"),
                         .uniquetrkminp = tkClusConfig.getParameter<double>("uniquetrkminp"),
+			.mintrkweight = tkClusConfig.getParameter<double>("mintrkweight"),
                         .zmerge = tkClusConfig.getParameter<double>("zmerge"),
                         .zrange = tkClusConfig.getParameter<double>("zrange"),
                         .convergence_mode = tkClusConfig.getParameter<int>("convergence_mode"),
@@ -55,7 +57,7 @@ namespace ALPAKA_ACCELERATOR_NAMESPACE {
       const reco::TrackForVertexDeviceCollection& inputtracks = iEvent.get(trackToken_);
       const BeamSpotDevice& beamSpot = iEvent.get(beamSpotToken_);
       int32_t nT = inputtracks.view().nT();
-      int32_t nBlocks = nT > blockSize_ ? int32_t((nT - 1) / (blockOverlap_ * blockSize_))
+      int32_t nBlocks = nT > blockSize_ ? int32_t((nT - 1) / ((1. - blockOverlap_) * blockSize_))
                                         : 1;  // If all fit within a block, no need to split
       // Now the device collections we still need
       reco::TrackForVertexDeviceCollection tracksInBlocks(iEvent.queue(), nBlocks * blockSize_);  // As high as needed
@@ -81,6 +83,7 @@ namespace ALPAKA_ACCELERATOR_NAMESPACE {
       fitterKernel_.fit(iEvent.queue(), tracksInBlocks, deviceVertex, beamSpot, fitterParams_.useBeamSpotConstraint);
       // Put the vertices in the event as a portable collection
       iEvent.emplace(devicePutToken_, std::move(deviceVertex));
+      iEvent.emplace(tracksInBlocksPutToken_, std::move(tracksInBlocks));
     }
 
     static void fillDescriptions(edm::ConfigurationDescriptions& descriptions) {
@@ -106,6 +109,7 @@ namespace ALPAKA_ACCELERATOR_NAMESPACE {
       parc0.add<double>("vertexSize", 0.006);
       parc0.add<double>("uniquetrkweight", 0.8);
       parc0.add<double>("uniquetrkminp", 0.0);
+      parc0.add<double>("mintrkweight", 0.5);
       parc0.add<double>("zrange", 4.0);
       desc.add<edm::ParameterSetDescription>("TkClusParameters", parc0);
       descriptions.addWithDefaultLabel(desc);
@@ -115,6 +119,7 @@ namespace ALPAKA_ACCELERATOR_NAMESPACE {
     device::EDGetToken<reco::TrackForVertexDeviceCollection> trackToken_;
     device::EDGetToken<BeamSpotDevice> beamSpotToken_;
     device::EDPutToken<reco::VertexDeviceCollection> devicePutToken_;
+    device::EDPutToken<reco::TrackForVertexDeviceCollection> tracksInBlocksPutToken_;
     int32_t blockSize_;
     double blockOverlap_;
     FitterParameters fitterParams_;

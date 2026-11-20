@@ -10,7 +10,8 @@
 
 namespace ALPAKA_ACCELERATOR_NAMESPACE {
   using namespace cms::alpakatools;
-
+  // Order value of a vertex slot that is empty
+  constexpr int emptyVertexOrder = 9999;
   struct DAInBlocksClusterParameters {
     double Tmin;
     double Tpurge;
@@ -21,6 +22,7 @@ namespace ALPAKA_ACCELERATOR_NAMESPACE {
     double dzCutOff;
     double uniquetrkweight;
     double uniquetrkminp;
+    double mintrkweight;
     double zmerge;
     double zrange;
     int32_t convergence_mode;

@@ -43,14 +43,12 @@ namespace ALPAKA_ACCELERATOR_NAMESPACE {
         osumtkwt = 0;
       }
       alpaka::syncBlockThreads(acc);
-      for (int itrackO : uniform_elements(acc, round_up_by(trackBlockSize, alpaka::warp::getSize(acc)))) {
-        if (itrackO < trackBlockSize) {
-          unsigned int itrack = itrackO + blockIdx * trackBlockSize;
+      for (int itrackO : independent_group_elements(acc, trackBlockSize)) {
+          int itrack = itrackO + blockIdx * trackBlockSize;
           if (not(tracks[itrack].isGood()))
             continue;
           double temp_weight = static_cast<double>(tracks[itrack].weight());
           alpaka::atomicAdd(acc, &osumtkwt, temp_weight, alpaka::hierarchy::Threads{});
-        }
       }
       alpaka::syncBlockThreads(acc);
       if (once_per_block(acc)) {

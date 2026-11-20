@@ -16,7 +16,7 @@ namespace ALPAKA_ACCELERATOR_NAMESPACE {
   // Device functions //
   //////////////////////
 
-  ALPAKA_FN_ACC static void initialize(const Acc1D& acc,
+  ALPAKA_FN_ACC __attribute__((noinline)) static void initialize(const Acc1D& acc,
                                        reco::TrackForVertexDeviceCollection::View tracks,
                                        reco::VertexDeviceCollection::View vertices,
                                        DAInBlocksClusterParameters const cParams,
@@ -25,8 +25,7 @@ namespace ALPAKA_ACCELERATOR_NAMESPACE {
     int blockIdx = alpaka::getIdx<alpaka::Grid, alpaka::Blocks>(acc)[0u];
     int maxVerticesPerBlock = (int)1024 / alpaka::getWorkDiv<alpaka::Grid, alpaka::Blocks>(acc)[0u];
     vertices[blockIdx].nV() = 1;
-    for (int ivertexO : uniform_elements(acc, round_up_by(maxVerticesPerBlock, alpaka::warp::getSize(acc)))) {
-      if (ivertexO < maxVerticesPerBlock) {
+    for (int ivertexO : independent_group_elements(acc, maxVerticesPerBlock)) {
         int ivertex = ivertexO + maxVerticesPerBlock * blockIdx;
         vertices[ivertex].sw() = 0.;
         vertices[ivertex].swE() = 0.;
@@ -41,21 +40,18 @@ namespace ALPAKA_ACCELERATOR_NAMESPACE {
           vertices[ivertex].order() = maxVerticesPerBlock * blockIdx;
           vertices[ivertex].isGood() = true;
         }
-      }
     }  // end for
     alpaka::syncBlockThreads(acc);
-    for (int itrackO : uniform_elements(acc, round_up_by(trackBlockSize, alpaka::warp::getSize(acc)))) {
-      if (itrackO < trackBlockSize) {
+    for (int itrackO : independent_group_elements(acc, trackBlockSize)) {
         int itrack = itrackO + blockIdx * trackBlockSize;
         // Tracks are associated to vertex in list kmin, kmin+1,... kmax-1, so this just assign all tracks to the vertex we just created
         tracks[itrack].kmin() = maxVerticesPerBlock * blockIdx;
         tracks[itrack].kmax() = maxVerticesPerBlock * blockIdx + 1;
-      }
     }
     alpaka::syncBlockThreads(acc);
   }
 
-  ALPAKA_FN_ACC static void getBeta0(const Acc1D& acc,
+  ALPAKA_FN_ACC __attribute__((noinline)) static void getBeta0(const Acc1D& acc,
                                      reco::TrackForVertexDeviceCollection::View tracks,
                                      reco::VertexDeviceCollection::View vertices,
                                      DAInBlocksClusterParameters const cParams,
@@ -64,14 +60,12 @@ namespace ALPAKA_ACCELERATOR_NAMESPACE {
     // Computes first critical temperature
     int blockIdx = alpaka::getIdx<alpaka::Grid, alpaka::Blocks>(acc)[0u];
     int maxVerticesPerBlock = (int)1024 / alpaka::getWorkDiv<alpaka::Grid, alpaka::Blocks>(acc)[0u];
-    for (int itrackO : uniform_elements(acc, round_up_by(trackBlockSize, alpaka::warp::getSize(acc)))) {
-      if (itrackO < trackBlockSize) {
+    for (int itrackO : independent_group_elements(acc, trackBlockSize)) {
         int itrack = itrackO + blockIdx * trackBlockSize;
         if (not(tracks[itrack].isGood()))
           continue;
         tracks[itrack].aux1() = tracks[itrack].weight() * tracks[itrack].oneoverdz2();
         tracks[itrack].aux2() = tracks[itrack].weight() * tracks[itrack].oneoverdz2() * tracks[itrack].z();
-      }
     }
     // Initial vertex position
     alpaka::syncBlockThreads(acc);
@@ -82,14 +76,12 @@ namespace ALPAKA_ACCELERATOR_NAMESPACE {
       znew = 0.;
     }
     alpaka::syncBlockThreads(acc);
-    for (int itrackO : uniform_elements(acc, round_up_by(trackBlockSize, alpaka::warp::getSize(acc)))) {
-      if (itrackO < trackBlockSize) {
+    for (int itrackO : independent_group_elements(acc, trackBlockSize)) {
         int itrack = itrackO + blockIdx * trackBlockSize;
         if (not(tracks[itrack].isGood()))
           continue;
         alpaka::atomicAdd(acc, &wnew, tracks[itrack].aux1(), alpaka::hierarchy::Threads{});
         alpaka::atomicAdd(acc, &znew, tracks[itrack].aux2(), alpaka::hierarchy::Threads{});
-      }
     }
     alpaka::syncBlockThreads(acc);
     if (once_per_block(acc)) {
@@ -98,8 +90,7 @@ namespace ALPAKA_ACCELERATOR_NAMESPACE {
     }
     alpaka::syncBlockThreads(acc);
     // Now do a chi-2 like of all tracks and save it again in znew
-    for (int itrackO : uniform_elements(acc, round_up_by(trackBlockSize, alpaka::warp::getSize(acc)))) {
-      if (itrackO < trackBlockSize) {
+    for (int itrackO : independent_group_elements(acc, trackBlockSize)) {
         int itrack = itrackO + blockIdx * trackBlockSize;
         if (not(tracks[itrack].isGood()))
           continue;
@@ -107,7 +98,6 @@ namespace ALPAKA_ACCELERATOR_NAMESPACE {
             tracks[itrack].aux1() * (vertices[maxVerticesPerBlock * blockIdx].z() - tracks[itrack].z()) *
             (vertices[maxVerticesPerBlock * blockIdx].z() - tracks[itrack].z()) * tracks[itrack].oneoverdz2();
         alpaka::atomicAdd(acc, &znew, tracks[itrack].aux2(), alpaka::hierarchy::Threads{});
-      }
     }
     alpaka::syncBlockThreads(acc);
     if (once_per_block(acc)) {

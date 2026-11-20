@@ -17,7 +17,7 @@ namespace ALPAKA_ACCELERATOR_NAMESPACE {
   //////////////////////
 
 #ifdef DEBUG_RECOVERTEX_PRIMARYVERTEXPRODUCER_CLUSTERIZERALGO
-  ALPAKA_FN_ACC static void dump(const Acc1D& acc, double& beta, reco::VertexDeviceCollection::View vertices) {
+  ALPAKA_FN_ACC __attribute__((noinline)) static void dump(const Acc1D& acc, double& beta, reco::VertexDeviceCollection::View vertices) {
     int blockIdx = alpaka::getIdx<alpaka::Grid, alpaka::Blocks>(acc)[0u];
     int maxVerticesPerBlock =
         (int)1024 / alpaka::getWorkDiv<alpaka::Grid, alpaka::Blocks>(
@@ -43,7 +43,7 @@ namespace ALPAKA_ACCELERATOR_NAMESPACE {
     }
   }
 #endif
-  ALPAKA_FN_ACC static void set_vtx_range(const Acc1D& acc,
+  ALPAKA_FN_ACC __attribute__((noinline)) static void set_vtx_range(const Acc1D& acc,
                                           reco::TrackForVertexDeviceCollection::View tracks,
                                           reco::VertexDeviceCollection::View vertices,
                                           DAInBlocksClusterParameters const cParams,
@@ -55,8 +55,7 @@ namespace ALPAKA_ACCELERATOR_NAMESPACE {
     int maxVerticesPerBlock = (int)1024 / alpaka::getWorkDiv<alpaka::Grid, alpaka::Blocks>(
                                               acc)[0u];  // Max vertices size is 1024 over number of blocks in grid
     double zrange_min = 0.1;                             // Hard coded as in CPU version
-    for (int itrackO : uniform_elements(acc, round_up_by(trackBlockSize, alpaka::warp::getSize(acc)))) {
-      if (itrackO < trackBlockSize) {
+    for (int itrackO : independent_group_elements(acc, trackBlockSize)) {
         int itrack = itrackO + blockIdx * trackBlockSize;
         // Based on current temperature (regularization term) and track position uncertainty, only keep relevant vertices
         double zrange = alpaka::math::max(
@@ -87,7 +86,7 @@ namespace ALPAKA_ACCELERATOR_NAMESPACE {
                                                 maxVerticesPerBlock * blockIdx + (int)(vertices[blockIdx].nV()) - 1,
                                                 (int)(tracks[itrack].kmax()) - 1));
         // For corner cases in which we purged the first vertex, thus not properly updating kmax during purging
-        while (vertices[kmax].order() == 9999)
+        while (vertices[kmax].order() == emptyVertexOrder)
           kmax++;
         if (vertices[vertices[kmax].order()].z() < zmax) {
           // As long as we have more vertex above kmax but within z range, we can add them to the collection, keep going
@@ -111,12 +110,11 @@ namespace ALPAKA_ACCELERATOR_NAMESPACE {
                                      (maxVerticesPerBlock * blockIdx) + (int)vertices[blockIdx].nV(),
                                      (int)alpaka::math::max(acc, kmin, kmax) + 1);
         }
-      }  //end for
     }
     alpaka::syncBlockThreads(acc);
   }
 
-  ALPAKA_FN_ACC static void update(const Acc1D& acc,
+  ALPAKA_FN_ACC __attribute__((noinline)) static void update(const Acc1D& acc,
                                    reco::TrackForVertexDeviceCollection::View tracks,
                                    reco::VertexDeviceCollection::View vertices,
                                    DAInBlocksClusterParameters const cParams,
@@ -131,8 +129,7 @@ namespace ALPAKA_ACCELERATOR_NAMESPACE {
                                               acc)[0u];  // Max vertices size is 1024 over number of blocks in grid
     // Initial partition function, really only used on the outlier rejection step to penalize
     double Zinit = rho0 * alpaka::math::exp(acc, -(beta)*cParams.dzCutOff * cParams.dzCutOff);
-    for (int itrackO : uniform_elements(acc, round_up_by(trackBlockSize, alpaka::warp::getSize(acc)))) {
-      if (itrackO < trackBlockSize) {
+    for (int itrackO : independent_group_elements(acc, trackBlockSize)) {
         int itrack = itrackO + blockIdx * trackBlockSize;
         double botrack_dz2 = -(beta)*tracks[itrack].oneoverdz2();
         tracks[itrack].sum_Z() = Zinit;
@@ -169,12 +166,10 @@ namespace ALPAKA_ACCELERATOR_NAMESPACE {
             }
           }  //end vertex for
         }  //end if
-      }
     }  //end track for
     alpaka::syncBlockThreads(acc);
     // After the track-vertex matrix assignment, we need to add up across vertices. This time, we use one thread per vertex
-    for (int ivertexO : uniform_elements(acc, round_up_by(vertices[blockIdx].nV(), alpaka::warp::getSize(acc)))) {
-      if (ivertexO < vertices[blockIdx].nV()) {
+    for (int ivertexO : independent_group_elements(acc, vertices[blockIdx].nV())) {
         int ivertexC = maxVerticesPerBlock * blockIdx + ivertexO;
         int ivertex = vertices[ivertexC].order();
         float se = 0.;
@@ -200,7 +195,6 @@ namespace ALPAKA_ACCELERATOR_NAMESPACE {
         vertices[ivertex].sw() = sw;
         if (updateTc)
           vertices[ivertex].swE() = swE;
-      }
     }  // end vertex for
     alpaka::syncBlockThreads(acc);
   }  //end update

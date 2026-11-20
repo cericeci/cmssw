@@ -1,4 +1,5 @@
 #include "DataFormats/VertexSoA/interface/VertexHostCollection.h"
+#include "DataFormats/VertexSoA/interface/TrackForVertexHostCollection.h"
 #include "FWCore/ParameterSet/interface/ConfigurationDescriptions.h"
 #include "FWCore/ParameterSet/interface/ParameterSet.h"
 #include "FWCore/ParameterSet/interface/ParameterSetDescription.h"
@@ -12,6 +13,7 @@
 #include "DataFormats/TrackReco/interface/TrackFwd.h"
 #include "DataFormats/TrackReco/interface/Track.h"
 #include "DataFormats/VertexReco/interface/Vertex.h"
+#include "RecoVertex/PrimaryVertexProducer/interface/VertexHigherPtSquared.h"
 
 #include "DataFormats/Math/interface/AlgebraicROOTObjects.h"
 
@@ -20,11 +22,12 @@
    * - consuming set of reco::Tracks and portablevertex SoA
    * - produces a host reco::vertexCollection
  */
-class SoAToRecoVertexProducer : public edm::global::EDProducer<> {
+class RecoVertexFromSoAProducer : public edm::global::EDProducer<> {
 public:
-  SoAToRecoVertexProducer(edm::ParameterSet const& config)
+  RecoVertexFromSoAProducer(edm::ParameterSet const& config)
       : portableVertexToken_(consumes(config.getParameter<edm::InputTag>("soaVertex"))),
-        recoTrackToken_(consumes(config.getParameter<edm::InputTag>("srcTrack"))),
+        soaTracksInBlocksToken_(consumes(config.getParameter<edm::InputTag>("soaVertex"))),
+	recoTrackToken_(consumes(config.getParameter<edm::InputTag>("srcTrack"))),
         recoVertexToken_(produces<reco::VertexCollection>()) {}
 
   static void fillDescriptions(edm::ConfigurationDescriptions& descriptions) {
@@ -38,14 +41,17 @@ public:
 private:
   void produce(edm::StreamID, edm::Event&, const edm::EventSetup&) const override;
   const edm::EDGetTokenT<reco::VertexHostCollection> portableVertexToken_;
+  const edm::EDGetTokenT<reco::TrackForVertexHostCollection> soaTracksInBlocksToken_;
   const edm::EDGetTokenT<reco::TrackCollection> recoTrackToken_;
   const edm::EDPutTokenT<reco::VertexCollection> recoVertexToken_;
 };
 
-void SoAToRecoVertexProducer::produce(edm::StreamID, edm::Event& iEvent, const edm::EventSetup& iSetup) const {
+void RecoVertexFromSoAProducer::produce(edm::StreamID, edm::Event& iEvent, const edm::EventSetup& iSetup) const {
   // Book inputs and space for outputs
   const reco::VertexHostCollection& hostVertex = iEvent.get(portableVertexToken_);
   const reco::VertexHostCollection::ConstView& hostVertexView = hostVertex.const_view();
+  const reco::TrackForVertexHostCollection& hostTracksInBlocks = iEvent.get(soaTracksInBlocksToken_);
+  const reco::TrackForVertexHostCollection::ConstView& hostTracksInBlocksView = hostTracksInBlocks.const_view();
   // Note that we need reco::Tracks for building the track Reference vector inside the reco::Vertex
   auto tracks = iEvent.getHandle(recoTrackToken_);
 
@@ -53,7 +59,8 @@ void SoAToRecoVertexProducer::produce(edm::StreamID, edm::Event& iEvent, const e
 
   // Do the conversion back to reco::Vertex
   reco::VertexCollection& vColl = (*result);
-  for (int iV = 0; iV < hostVertexView[0].nV(); iV++) {
+  for (int iVO = 0; iVO < hostVertexView[0].nV(); iVO++) {
+    int iV = hostVertexView[iVO].order();
     if (not(hostVertexView[iV].isGood()))
       continue;
     // Convert the SoA errors to a diagonal 3x3 matrix
@@ -70,14 +77,16 @@ void SoAToRecoVertexProducer::produce(edm::StreamID, edm::Event& iEvent, const e
     auto& newV = vColl.back();
     // Finally, add references to the reco::Track used for building it
     for (int iT = 0; iT < hostVertexView[iV].ntracks(); iT++) {
-      int new_itrack = hostVertexView[iV].track_id()[iT];
+      int blockLocalTrack = hostVertexView[iV].track_id()[iT];
+      int new_itrack = hostTracksInBlocksView[blockLocalTrack].ttIndex();
       reco::TrackRef ref(tracks, new_itrack);
       newV.add(ref, hostVertexView[iV].track_weight()[iT]);
     }
+    std::sort(vColl.begin(), vColl.end(), VertexHigherPtSquared());
   }
   // And finally put the collection in the event
   iEvent.put(std::move(result));
 }
 
 #include "FWCore/Framework/interface/MakerMacros.h"
-DEFINE_FWK_MODULE(SoAToRecoVertexProducer);
+DEFINE_FWK_MODULE(RecoVertexFromSoAProducer);

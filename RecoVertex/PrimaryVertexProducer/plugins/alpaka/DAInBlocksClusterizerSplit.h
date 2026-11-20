@@ -1,6 +1,7 @@
 #ifndef RecoVertex_PrimaryVertexProducer_plugins_alpaka_DAInBlocksClusterizerSplit_h
 #define RecoVertex_PrimaryVertexProducer_plugins_alpaka_DAInBlocksClusterizerSplit_h
 
+#include <alpaka/alpaka.hpp>
 #include "DAInBlocksClusterizerAlgo.h"
 #include "DAInBlocksClusterizerPrimitives.h"
 #include "HeterogeneousCore/AlpakaInterface/interface/workdivision.h"
@@ -16,7 +17,7 @@ namespace ALPAKA_ACCELERATOR_NAMESPACE {
   // Device functions //
   //////////////////////
 
-  ALPAKA_FN_ACC static void split(const Acc1D& acc,
+  ALPAKA_FN_ACC __attribute__((noinline)) static void split(const Acc1D& acc,
                                   reco::TrackForVertexDeviceCollection::View tracks,
                                   reco::VertexDeviceCollection::View vertices,
                                   DAInBlocksClusterParameters const cParams,
@@ -30,12 +31,10 @@ namespace ALPAKA_ACCELERATOR_NAMESPACE {
     double epsilon = 1e-3;
     int nprev = vertices[blockIdx].nV();
     // Set critical T for all vertices
-    for (int ivertexO : uniform_elements(acc, round_up_by(vertices[blockIdx].nV(), alpaka::warp::getSize(acc)))) {
-      if (ivertexO < vertices[blockIdx].nV()) {
+    for (int ivertexO : independent_group_elements(acc, vertices[blockIdx].nV())) {
         int ivertex = vertices[maxVerticesPerBlock * blockIdx + ivertexO].order();
         double Tc = 2 * vertices[ivertex].swE() / vertices[ivertex].sw();
         vertices[ivertex].aux1() = Tc;
-      }
     }
     alpaka::syncBlockThreads(acc);
     auto& critical_temp = alpaka::declareSharedVar<float[128], __COUNTER__>(acc);
@@ -56,7 +55,7 @@ namespace ALPAKA_ACCELERATOR_NAMESPACE {
            ++ivertexO) {
         int ivertex = vertices[ivertexO].order();
         if (vertices[ivertex].aux1() * beta > threshold) {
-          critical_temp[ncritical] = abs(vertices[ivertex].aux1());
+          critical_temp[ncritical] = alpaka::math::abs(acc,vertices[ivertex].aux1());
           critical_index[ncritical] = ivertexO;
           ncritical++;
           if (ncritical > 128)
@@ -72,17 +71,22 @@ namespace ALPAKA_ACCELERATOR_NAMESPACE {
       printf("[DAInBlocksClusterizerAlgo::split()] BlockIdx %i, split %i vertices\n", blockIdx, ncritical);
     }
 #endif
+    int& ikO = alpaka::declareSharedVar<int, __COUNTER__>(acc);
     for (int sortO = 0; sortO < ncritical; ++sortO) {  // All threads are running the same code, to know when to exit
       if (ncritical == 0 || maxVerticesPerBlock == nprev)
         return;
-      int ikO = 0;
-      double maxVal = -1.;
-      for (int sort1 = 0; sort1 < ncritical; ++sort1) {
-        if (critical_temp[sort1] > maxVal) {
-          maxVal = critical_temp[sort1];
-          ikO = sort1;
+      if (once_per_block(acc)) {
+        ikO = 0;
+        double maxVal = -1.;
+        for (int sort1 = 0; sort1 < ncritical; ++sort1) {
+          if (critical_temp[sort1] > maxVal) {
+            maxVal = critical_temp[sort1];
+            ikO = sort1;
+          }
         }
+	critical_temp[ikO] = -1.;
       }
+      alpaka::syncBlockThreads(acc);
       critical_temp[ikO] = -1.;
       int ivertexO = critical_index[ikO];
       int ivertex = vertices[ivertexO].order();  // This will be splitted
@@ -107,23 +111,22 @@ namespace ALPAKA_ACCELERATOR_NAMESPACE {
         w2 = 0.;
       }
       alpaka::syncBlockThreads(acc);
-      for (int itrackO : uniform_elements(acc, round_up_by(trackBlockSize, alpaka::warp::getSize(acc)))) {
-        if (itrackO < trackBlockSize) {
+      for (int itrackO : independent_group_elements(acc, trackBlockSize)) {
           int itrack = itrackO + blockIdx * trackBlockSize;
           if (tracks[itrack].sum_Z() > 1e-40) {
             // winner-takes-all, usually overestimates splitting
             double tl = tracks[itrack].z() < vertices[ivertex].z() ? 1. : 0.;
             double tr = 1. - tl;
             // soften it, especially at low T
-            double arg = (tracks[itrack].z() - vertices[ivertex].z()) * sqrt((beta)*tracks[itrack].oneoverdz2());
-            if (abs(arg) < 20) {
-              double t = exp(-arg);
+            double arg = (tracks[itrack].z() - vertices[ivertex].z()) * alpaka::math::sqrt(acc, (beta)*tracks[itrack].oneoverdz2());
+            if (alpaka::math::abs(acc,arg) < 20) {
+              double t = alpaka::math::exp(acc,-arg);
               tl = t / (t + 1.);
               tr = 1 / (t + 1.);
             }
             // Recompute split vertex quantities
             double p = vertices[ivertex].rho() * tracks[itrack].weight() *
-                       exp(-(beta) * (tracks[itrack].z() - vertices[ivertex].z()) *
+                       alpaka::math::exp(acc, -(beta) * (tracks[itrack].z() - vertices[ivertex].z()) *
                            (tracks[itrack].z() - vertices[ivertex].z()) * tracks[itrack].oneoverdz2()) /
                        tracks[itrack].sum_Z();
             double w = p * tracks[itrack].oneoverdz2();
@@ -134,7 +137,6 @@ namespace ALPAKA_ACCELERATOR_NAMESPACE {
             alpaka::atomicAdd(acc, &w1, w * tl, alpaka::hierarchy::Threads{});
             alpaka::atomicAdd(acc, &w2, w * tr, alpaka::hierarchy::Threads{});
           }
-        }
       }
       alpaka::syncBlockThreads(acc);
 #ifdef DEBUG_RECOVERTEX_PRIMARYVERTEXPRODUCER_CLUSTERIZERALGO
@@ -190,6 +192,15 @@ namespace ALPAKA_ACCELERATOR_NAMESPACE {
                z2);
       }
 #endif
+      bool& doSplit = alpaka::declareSharedVar<bool, __COUNTER__>(acc);
+      if (once_per_block(acc)) {
+          const double pk1 = p1 * vertices[ivertex].rho() / (p1 + p2);
+          const double pk2 = p2 * vertices[ivertex].rho() / (p1 + p2);
+          doSplit = ((z2 - z1) > epsilon) && alpaka::math::isfinite(acc, pk1) && alpaka::math::isfinite(acc, pk2);
+      }
+      alpaka::syncBlockThreads(acc);
+      if (!doSplit)
+        continue;
       const int breaknnew = 999999;
       int nnew = breaknnew;
       // Find the first empty index to save the vertex
@@ -232,14 +243,12 @@ namespace ALPAKA_ACCELERATOR_NAMESPACE {
       }
       alpaka::syncBlockThreads(acc);
       // Now, update kmin/kmax for all tracks
-      for (int itrackO : uniform_elements(acc, round_up_by(trackBlockSize, alpaka::warp::getSize(acc)))) {
-        if (itrackO < trackBlockSize) {
+      for (int itrackO : independent_group_elements(acc, trackBlockSize)) {
           int itrack = itrackO + blockIdx * trackBlockSize;
           if (tracks[itrack].kmin() > ivertexO)
             tracks[itrack].kmin()++;
           if ((tracks[itrack].kmax() >= ivertexO) || (tracks[itrack].kmax() == tracks[itrack].kmin()))
             tracks[itrack].kmax()++;
-        }
       }
       nprev = vertices[blockIdx].nV();
       if (once_per_block(acc)) {

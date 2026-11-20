@@ -47,8 +47,8 @@ namespace ALPAKA_ACCELERATOR_NAMESPACE {
       float bsx = 0.;
       float bsy = 0.;
       if (useBeamSpotConstraint) {
-        bserrx = beamSpot->beamWidthX < precisionsq ? 1. / (precisionsq) : 1. / (beamSpot->beamWidthX);
-        bserry = beamSpot->beamWidthY < precisionsq ? 1. / (precisionsq) : 1. / (beamSpot->beamWidthY);
+        bserrx = beamSpot->beamWidthX < precisionsq ? 1. / (precisionsq) : 1. / (beamSpot->beamWidthX*beamSpot->beamWidthX);
+        bserry = beamSpot->beamWidthY < precisionsq ? 1. / (precisionsq) : 1. / (beamSpot->beamWidthY*beamSpot->beamWidthY);
         bsx = beamSpot->x;
         bsy = beamSpot->y;
         corr_x = 1.0;
@@ -60,13 +60,15 @@ namespace ALPAKA_ACCELERATOR_NAMESPACE {
              bsx,
              bsy);
 #endif
-      for (int i : uniform_elements(
+      for (int iO : uniform_elements(
                acc,
                round_up_by(
                    nTrueVertex,
                    alpaka::warp::getSize(
                        acc)))) {  // By construction nTrueVertex <= 1024, so this will always be a 1 thread to 2 vertex assignment tops
-        if (i < nTrueVertex) {
+	
+        if (iO < nTrueVertex) {
+	  int i = vertices[iO].order();
           if (not(vertices[i].isGood()))
             continue;  // If vertex was killed before, just skip
                        // Initialize positions and errors to 0
@@ -82,7 +84,8 @@ namespace ALPAKA_ACCELERATOR_NAMESPACE {
 
           for (int itrackInVertex = 0; itrackInVertex < vertices[i].ntracks(); itrackInVertex++) {
             int itrack = vertices[i].track_id()[itrackInVertex];
-            float wxy = tracks[itrack].dxy2() <= precisionsq ? 1. / precisionsq : 1. / tracks[itrack].dxy2();
+            const float dxy2 = useBeamSpotConstraint ? tracks[itrack].dxy2() : tracks[itrack].dxy2AtIP();
+            float wxy = dxy2 <= precisionsq ? 1. / precisionsq : 1. / dxy2;
             float wz = tracks[itrack].dz2() <= precisionsq ? 1. / precisionsq : 1. / tracks[itrack].dz2();
             x += tracks[itrack].x() * wxy;
             y += tracks[itrack].y() * wxy;
@@ -128,6 +131,7 @@ namespace ALPAKA_ACCELERATOR_NAMESPACE {
           float old_x;
           float old_y;
           float old_z;
+	  bool fitFailed = false;
           while ((niter++) < maxIterations) {
 #ifdef DEBUG_RECOVERTEX_PRIMARYVERTEXPRODUCER_FITTERALGO
             printf("[WeightedVertexFitterAlgo::FitVertices()] At iteration %i, errs are %1.15f %1.15f %1.15f\n",
@@ -176,7 +180,9 @@ namespace ALPAKA_ACCELERATOR_NAMESPACE {
               tx += px * t;
               ty += py * t;
               tz += pz * t;
-              float wx = tracks[itrack].dxy2() <= precisionsq ? 1. / precisionsq : 1. / tracks[itrack].dxy2();
+
+              const float dxy2 = useBeamSpotConstraint ? tracks[itrack].dxy2() : tracks[itrack].dxy2AtIP();
+              float wx = dxy2 <= precisionsq ? 1. / precisionsq : 1. / dxy2;
               float wz = tracks[itrack].dz2() <= precisionsq ? 1. / precisionsq : 1. / tracks[itrack].dz2();
 #ifdef DEBUG_RECOVERTEX_PRIMARYVERTEXPRODUCER_FITTERALGO
               printf("[WeightedVertexFitterAlgo::FitVertices()] Track wx: %1.9f, wz: %1.9f\n", wx, wz);
@@ -241,6 +247,10 @@ namespace ALPAKA_ACCELERATOR_NAMESPACE {
             float s_wy = s_wx;
             s_wx += bserrx;
             s_wy += bserry;
+	    if (s_wx == 0. || s_wy == 0. || s_wz == 0.) {
+                fitFailed = true;
+                break;
+            }
 #ifdef DEBUG_RECOVERTEX_PRIMARYVERTEXPRODUCER_FITTERALGO
             printf(
                 "[WeightedVertexFitterAlgo::FitVertices()] Before dividing %i iteration %1.9f %1.9f %1.9f %1.9f %1.9f "
@@ -284,6 +294,12 @@ namespace ALPAKA_ACCELERATOR_NAMESPACE {
               break;  // If good enough, stop the iterations
           }  // end while
           // Assign everything back in global memory to get the fitted vertex!
+	  
+          if (fitFailed) {
+            vertices[i].isGood() = false;
+            continue;
+          }
+
           errx *= corr_x * corr_x;
           erry *= corr_x * corr_x;
           errz *= corr_z * corr_z;
@@ -302,7 +318,7 @@ namespace ALPAKA_ACCELERATOR_NAMESPACE {
             float tx = tracks[itrack].x();
             float ty = tracks[itrack].y();
             float tz = tracks[itrack].z();
-            float wx = tracks[itrack].dxy2();
+            float wx = useBeamSpotConstraint ? tracks[itrack].dxy2() : tracks[itrack].dxy2AtIP();
             float wz = tracks[itrack].dz2();
             chi2 +=
                 (tx - x) * (tx - x) / (errx + wx) + (ty - y) * (ty - y) / (erry + wx) +

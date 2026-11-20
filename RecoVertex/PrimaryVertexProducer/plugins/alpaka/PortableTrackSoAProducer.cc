@@ -26,11 +26,27 @@ namespace ALPAKA_ACCELERATOR_NAMESPACE {
   /**
    * This:
    * - consumes set of reco::Tracks and reco::BeamSpot
-   * - converts the reco::Tracks to a Alpaka-friendly dataformat TrackForVertexHostCollection
+   * - converts the reco::Tracks to a Alpaka-friendly dataformat reco::TrackForVertexHostCollection
    * - puts the Alpaka dataformat in the device for later consumption
    */
   struct TrackFilterParametersForVertexing {
     // Configurable filter parameters for the tracks
+    explicit TrackFilterParametersForVertexing(edm::ParameterSet const& config) :
+      maxSignificance(config.getParameter<double>("maxD0Significance")),
+      maxdxyError(config.getParameter<double>("maxD0Error")),
+      maxdzError(config.getParameter<double>("maxDzError")),
+      minpAtIP(config.getParameter<double>("minPt")),
+      maxetaAtIP(config.getParameter<double>("maxEta")),
+      maxchi2(config.getParameter<double>("maxNormalizedChi2")),
+      minpixelHits(config.getParameter<int>("minPixelLayersWithHits")),
+      mintrackerHits(config.getParameter<int>("minSiliconLayersWithHits")),
+      trackQuality(::reco::TrackBase::undefQuality),
+      vertexSize(config.getParameter<double>("vertexSize")),
+      d0CutOff(config.getParameter<double>("d0CutOff")) {
+      std::string qualityClass = config.getParameter<std::string>("trackQuality");
+      if (qualityClass != "any" && qualityClass != "Any" && qualityClass != "ANY" && !(qualityClass.empty()))
+        trackQuality = ::reco::TrackBase::qualityByName(qualityClass);
+    }
     double maxSignificance;
     double maxdxyError;
     double maxdzError;
@@ -42,22 +58,6 @@ namespace ALPAKA_ACCELERATOR_NAMESPACE {
     ::reco::TrackBase::TrackQuality trackQuality;
     double vertexSize;
     double d0CutOff;
-    TrackFilterParametersForVertexing(edm::ParameterSet const& config) {
-      maxSignificance = config.getParameter<double>("maxD0Significance");
-      maxdxyError = config.getParameter<double>("maxD0Error");
-      maxdzError = config.getParameter<double>("maxDzError");
-      minpAtIP = config.getParameter<double>("minPt");
-      maxetaAtIP = config.getParameter<double>("maxEta");
-      maxchi2 = config.getParameter<double>("maxNormalizedChi2");
-      minpixelHits = config.getParameter<int>("minPixelLayersWithHits");
-      mintrackerHits = config.getParameter<int>("minSiliconLayersWithHits");
-      trackQuality = ::reco::TrackBase::undefQuality;
-      vertexSize = config.getParameter<double>("vertexSize");
-      d0CutOff = config.getParameter<double>("d0CutOff");
-      std::string qualityClass = config.getParameter<std::string>("trackQuality");
-      if (qualityClass != "any" && qualityClass != "Any" && qualityClass != "ANY" && !(qualityClass.empty()))
-        trackQuality = ::reco::TrackBase::qualityByName(qualityClass);
-    }
   };
 
   class PortableTrackSoAProducer : public global::EDProducer<> {
@@ -168,8 +168,11 @@ namespace ALPAKA_ACCELERATOR_NAMESPACE {
                                                 int32_t order) const {
     double weight = -1;
     // First check if it passes filters
-    if ((in.stateAtBeamLine().transverseImpactParameter().significance() < params_.maxSignificance) &&
-        (in.stateAtBeamLine().transverseImpactParameter().error() < params_.maxdxyError) &&
+    // Get this once instead of many times later
+    const auto stateAtBeamLine = in.stateAtBeamLine();
+    const auto transverseIP = stateAtBeamLine.transverseImpactParameter();
+    if ((transverseIP.significance() < params_.maxSignificance) &&
+        (transverseIP.error() < params_.maxdxyError) &&
         (in.track().dzError() < params_.maxdzError) &&
         (in.impactPointState().globalMomentum().transverse() > params_.minpAtIP) &&
         (std::fabs(in.impactPointState().globalMomentum().eta()) < params_.maxetaAtIP) &&
@@ -180,14 +183,14 @@ namespace ALPAKA_ACCELERATOR_NAMESPACE {
       weight = 1.;
       if (params_.d0CutOff > 0) {
         // significance is measured in the transverse plane
-        double significance = in.stateAtBeamLine().transverseImpactParameter().value() /
-                              in.stateAtBeamLine().transverseImpactParameter().error();
+        double significance = transverseIP.value() /
+                              transverseIP.error();
         // weight is based on transverse displacement of the track
         weight = 1. / (1. + exp(std::pow(significance, 2) - std::pow(params_.d0CutOff, 2)));
       }
       // Just fill up variables
-      auto position = in.stateAtBeamLine().trackStateAtPCA().position();
-      auto momentum = in.stateAtBeamLine().trackStateAtPCA().momentum();
+      auto position = stateAtBeamLine.trackStateAtPCA().position();
+      auto momentum = stateAtBeamLine.trackStateAtPCA().momentum();
       out.x() = position.x();
       out.y() = position.y();
       out.z() = position.z();
@@ -207,7 +210,7 @@ namespace ALPAKA_ACCELERATOR_NAMESPACE {
       oneoverdz2 = 1. / oneoverdz2;
       out.oneoverdz2() = oneoverdz2;
       out.dxy2AtIP() = std::pow(in.track().dxyError(), 2);
-      out.dxy2() = std::pow(in.stateAtBeamLine().transverseImpactParameter().error(), 2);
+      out.dxy2() = std::pow(transverseIP.error(), 2);
       out.order() = order;
       // All of these are initializers for the vertexing
       out.sum_Z() = 0;      // partition function sum

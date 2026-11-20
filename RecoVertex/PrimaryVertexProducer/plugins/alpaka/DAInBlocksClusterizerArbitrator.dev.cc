@@ -28,7 +28,7 @@ namespace ALPAKA_ACCELERATOR_NAMESPACE {
         printf("[DAInBlocksClusterizerAlgoArbitrator::operator()] Start arbitration\n");
       }
 #endif
-      resortVerticesAndAssign(acc, tracks, vertices, cParams);
+      resortVerticesAndAssign(acc, tracks, vertices, cParams, nBlocks);
 #ifdef DEBUG_RECOVERTEX_PRIMARYVERTEXPRODUCER_ARBITRATOR
       if (once_per_block(acc)) {
         printf("[DAInBlocksClusterizerAlgoArbitrator::operator()] Vertex reassignment finished\n");

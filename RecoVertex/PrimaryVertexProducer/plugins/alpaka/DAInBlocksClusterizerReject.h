@@ -18,7 +18,7 @@ namespace ALPAKA_ACCELERATOR_NAMESPACE {
   // Device functions //
   //////////////////////
 
-  ALPAKA_FN_ACC static void rejectOutliers(const Acc1D& acc,
+  ALPAKA_FN_ACC __attribute__((noinline)) static void rejectOutliers(const Acc1D& acc,
                                            reco::TrackForVertexDeviceCollection::View tracks,
                                            reco::VertexDeviceCollection::View vertices,
                                            DAInBlocksClusterParameters const cParams,

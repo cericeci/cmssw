@@ -2,7 +2,7 @@
 #include "HeterogeneousCore/AlpakaInterface/interface/config.h"
 #include "HeterogeneousCore/AlpakaInterface/interface/workdivision.h"
 
-#include "RecoVertex/PrimaryVertexProducer/plugins/alpaka/TracksForDAInBlocksAlgo.h"
+#include "TracksForDAInBlocksAlgo.h"
 
 //#define DEBUG_RECOVERTEX_PRIMARYVERTEXPRODUCERPORTABLE_BLOCKALGO 1
 
@@ -27,20 +27,39 @@ namespace ALPAKA_ACCELERATOR_NAMESPACE {
       printf("[TracksForDAInBlocksAlgo::operator()] Start from nTOld %i input tracks\n", nTOld);
 #endif
       // If all fit within a block, no need to split
-      int32_t nBlocks = nTOld > blockSize ? int32_t((nTOld - 1) / (blockOverlap * blockSize)) : 1;
+      int32_t nBlocks = nTOld > blockSize ? int32_t((nTOld - 1) / ((1. - blockOverlap) * blockSize)) : 1;
 #ifdef DEBUG_RECOVERTEX_PRIMARYVERTEXPRODUCERPORTABLE_BLOCKALGO
       printf("[TracksForDAInBlocksAlgo::operator()] Will create nBlocks: %i\n", nBlocks);
 #endif
-      int32_t overlapStart = blockOverlap * blockSize;
+      int32_t overlapStart = (1. - blockOverlap) * blockSize;
       // The accelerator has as much threads as blockSize, so each thread will enter once on each block
-      for (int iNewTrack : uniform_elements(acc, round_up_by(blockSize, alpaka::warp::getSize(acc)))) {
-        if (iNewTrack < blockSize) {
+      for (int iNewTrack : uniform_elements(acc, blockSize)) {
           for (int32_t iblock = 0; iblock < nBlocks; iblock++) {  // Each thread will create -up to- one track per block
             int32_t oldIndex = (iblock * overlapStart) +
                                iNewTrack;  // I.e. first track in the block in which we are + thread in which we are
-            if (oldIndex >= nTOld)
-              break;  // I.e. we reached the end of the input block
-            int32_t newIndex = iNewTrack + iblock * blockSize;
+	    int32_t newIndex = iNewTrack + iblock * blockSize;
+            if (oldIndex >= nTOld){
+              // I.e. we reached the end of the input block
+	      trackInBlocks[newIndex].x() = 0.;
+              trackInBlocks[newIndex].y() = 0.;
+              trackInBlocks[newIndex].z() = 0.;
+              trackInBlocks[newIndex].px() = 0.;
+              trackInBlocks[newIndex].py() = 0.;
+              trackInBlocks[newIndex].pz() = 0.;
+              trackInBlocks[newIndex].weight() = 0.;
+              trackInBlocks[newIndex].ttIndex() = -1;
+              trackInBlocks[newIndex].dz2() = 0.;
+              trackInBlocks[newIndex].oneoverdz2() = 0.;
+              trackInBlocks[newIndex].dxy2AtIP() = 0.;
+              trackInBlocks[newIndex].dxy2() = 0.;
+              trackInBlocks[newIndex].sum_Z() = 0.;
+              trackInBlocks[newIndex].kmin() = 0;
+              trackInBlocks[newIndex].kmax() = 0;
+              trackInBlocks[newIndex].aux1() = 0.;
+              trackInBlocks[newIndex].aux2() = 0.;
+              trackInBlocks[newIndex].isGood() = false;
+              continue;
+	    }
 #ifdef DEBUG_RECOVERTEX_PRIMARYVERTEXPRODUCERPORTABLE_BLOCKALGO
             printf(
                 "[TracksForDAInBlocksAlgo::operator()] iblock %i, oldIndex %i => newIndex %i, x: %1.5f, y: %1.5f, "
@@ -72,17 +91,16 @@ namespace ALPAKA_ACCELERATOR_NAMESPACE {
             trackInBlocks[newIndex].aux1() = inputTracks[oldIndex].aux1();
             trackInBlocks[newIndex].aux2() = inputTracks[oldIndex].aux2();
             trackInBlocks[newIndex].isGood() = inputTracks[oldIndex].isGood();
-          }  // iblock for
-        }
+          }  // iblock for 
       }  // iNewTrack for
       if (once_per_block(acc)) {
         trackInBlocks.nT() =
             (int32_t)(nBlocks * blockSize + nTOld -
-                      blockOverlap * blockSize *
+                      (1.-blockOverlap) * blockSize *
                           alpaka::math::ceil(
                               acc,
                               nTOld /
-                                  (blockOverlap *
+                                  ((1.- blockOverlap) *
                                    blockSize)));  // The new number of tracks has to account for the fact that we overlapped
 #ifdef DEBUG_RECOVERTEX_PRIMARYVERTEXPRODUCERPORTABLE_BLOCKALGO
         printf("[TracksForDAInBlocksAlgo::operator()] Set nTracks to %i\n", trackInBlocks.nT());

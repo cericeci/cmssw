@@ -18,7 +18,7 @@ namespace ALPAKA_ACCELERATOR_NAMESPACE {
   // Device functions //
   //////////////////////
 
-  ALPAKA_FN_ACC static void coolingWhileSplitting(const Acc1D& acc,
+  ALPAKA_FN_ACC __attribute__((noinline)) static void coolingWhileSplitting(const Acc1D& acc,
                                                   reco::TrackForVertexDeviceCollection::View tracks,
                                                   reco::VertexDeviceCollection::View vertices,
                                                   DAInBlocksClusterParameters const cParams,
@@ -55,7 +55,7 @@ namespace ALPAKA_ACCELERATOR_NAMESPACE {
     update(acc, tracks, vertices, cParams, osumtkwt, beta, 0.0, false, trackBlockSize);
   }  // end coolingWhileSplitting
 
-  ALPAKA_FN_ACC static void reMergeTracks(const Acc1D& acc,
+  ALPAKA_FN_ACC __attribute__((noinline)) static void reMergeTracks(const Acc1D& acc,
                                           reco::TrackForVertexDeviceCollection::View tracks,
                                           reco::VertexDeviceCollection::View vertices,
                                           DAInBlocksClusterParameters const cParams,
