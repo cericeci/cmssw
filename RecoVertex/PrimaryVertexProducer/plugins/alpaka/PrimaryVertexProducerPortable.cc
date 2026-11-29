@@ -23,6 +23,17 @@ namespace ALPAKA_ACCELERATOR_NAMESPACE {
    * - fitting cluster properties to vertex coordinates
    * - produces a device vertex product (Vertex)
    */
+  template <typename TColl>
+  int32_t readNTOnHost(Queue& queue, TColl const& deviceTracks) {
+    if constexpr (std::is_same_v<Device, alpaka_common::DevHost>) {
+      return deviceTracks.view().nT();
+    } else {
+      auto hostTracks = cms::alpakatools::CopyToHost<TColl>::copyAsync(queue, deviceTracks);
+      alpaka::wait(queue);
+      return hostTracks.view().nT();
+    }
+  }
+
   class PrimaryVertexProducerPortable : public stream::EDProducer<> {
   public:
     PrimaryVertexProducerPortable(edm::ParameterSet const& config) : stream::EDProducer<>(config) {
@@ -59,7 +70,7 @@ namespace ALPAKA_ACCELERATOR_NAMESPACE {
     void produce(device::Event& iEvent, device::EventSetup const& iSetup) override {
       const reco::TrackForVertexDeviceCollection& inputtracks = iEvent.get(trackToken_);
       const BeamSpotDevice& beamSpot = iEvent.get(beamSpotToken_);
-      int32_t nT = inputtracks.view().nT();
+      int32_t nT = readNTOnHost(iEvent.queue(), inputtracks);
       int32_t nBlocks = nT > blockSize_ ? int32_t((nT - 1) / ((1. - blockOverlap_) * blockSize_))
                                         : 1;  // If all fit within a block, no need to split
       // Now the device collections we still need
