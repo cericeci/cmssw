@@ -65,12 +65,9 @@ namespace ALPAKA_ACCELERATOR_NAMESPACE {
 #endif
       for (int iO : uniform_elements(
                acc,
-               round_up_by(
-                   nTrueVertex,
-                   alpaka::warp::getSize(
-                       acc)))) {  // By construction nTrueVertex <= 1024, so this will always be a 1 thread to 2 vertex assignment tops
+               nTrueVertex
+               )) {  
 
-        if (iO < nTrueVertex) {
           int i = vertices[iO].order();
           if (not(vertices[i].isGood()))
             continue;  // If vertex was killed before, just skip
@@ -345,7 +342,6 @@ namespace ALPAKA_ACCELERATOR_NAMESPACE {
               vertices[i].chi2(),
               vertices[i].ndof());
 #endif
-        }
       }  // end for (stride) loop
     }  // operator()
   };  // class FitVertices

@@ -29,8 +29,8 @@ namespace ALPAKA_ACCELERATOR_NAMESPACE {
       trackToken_ = consumes(config.getParameter<edm::InputTag>("TrackLabel"));
       beamSpotToken_ = consumes(config.getParameter<edm::InputTag>("BeamSpotLabel"));
       devicePutToken_ = produces();
-      vertexTracksPutToken_ = produces();
       tracksInBlocksPutToken_ = produces();
+      vertexTracksPutToken_ = produces();
       blockSize_ = config.getParameter<int32_t>("blockSize");
       blockOverlap_ = config.getParameter<double>("blockOverlap");
       edm::ParameterSet tkClusConfig = config.getParameter<edm::ParameterSet>("TkClusParameters");
@@ -126,6 +126,7 @@ namespace ALPAKA_ACCELERATOR_NAMESPACE {
       // Put the vertices in the event as a portable collection
       iEvent.emplace(devicePutToken_, std::move(deviceVertex));
       iEvent.emplace(tracksInBlocksPutToken_, std::move(tracksInBlocks));
+      iEvent.emplace(vertexTracksPutToken_, std::move(vertexTracks));
     }
 
     static void fillDescriptions(edm::ConfigurationDescriptions& descriptions) {

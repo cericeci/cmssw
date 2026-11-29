@@ -29,7 +29,7 @@ namespace ALPAKA_ACCELERATOR_NAMESPACE {
            blockIdx,
            vertices[blockIdx].nV(),
            beta);
-    for (int ivertexO : uniform_elements(acc, round_up_by(vertices[blockIdx].nV(), alpaka::warp::getSize(acc)))) {
+    for (int ivertexO : independent_group_elements(acc, vertices[blockIdx].nV())) {
       if (ivertexO < vertices[blockIdx].nV()) {
         int ivertex = vertices[maxVerticesPerBlock * blockIdx + ivertexO].order();
         printf(

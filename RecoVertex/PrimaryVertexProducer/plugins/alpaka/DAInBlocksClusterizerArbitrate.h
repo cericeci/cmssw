@@ -71,6 +71,7 @@ namespace ALPAKA_ACCELERATOR_NAMESPACE {
       vertices[0].nV() = nTrueVertex;
     }
     alpaka::syncBlockThreads(acc);
+
 #ifdef DEBUG_RECOVERTEX_PRIMARYVERTEXPRODUCER_ARBITRATOR
     if (once_per_block(acc)) {
       printf(
@@ -86,7 +87,7 @@ namespace ALPAKA_ACCELERATOR_NAMESPACE {
     cms::alpakatools::radixSort<Acc1D, float, 2>(acc, z, orderedIndices, sws, vertices[0].nV());
     alpaka::syncBlockThreads(acc);
     // copy sorted vertices back to the SoA. We restrict our usage to the first vertices[0].nV() entries of the SoA
-    for (int ivtx : uniform_elements(acc, vertices[0].nV(), alpaka::warp::getSize(acc))) {
+    for (int ivtx : uniform_elements(acc, vertices[0].nV())) {
       vertices[ivtx].z() = z[ivtx];
       transientVertices[ivtx].rho() = rho[ivtx];
       vertices[ivtx].order() = orderedIndices[ivtx];
