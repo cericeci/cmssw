@@ -227,6 +227,7 @@ private:
   const double zrange_min_ = 0.1;  // smallest z-range to be included in a tracks cluster list
 
   bool runInBlocks_;
+  bool smartMerge_;
   unsigned int block_size_;
   double overlap_frac_;
 };

@@ -20,7 +20,6 @@ using namespace std;
 DAClusterizerInZ_vect::DAClusterizerInZ_vect(const edm::ParameterSet& conf) {
   // hardcoded parameters
   maxIterations_ = 1000;
-  mintrkweight_ = 0.5;
 
   // configurable debug output
 #ifdef DEBUG
@@ -36,6 +35,7 @@ DAClusterizerInZ_vect::DAClusterizerInZ_vect(const edm::ParameterSet& conf) {
   coolingFactor_ = conf.getParameter<double>("coolingFactor");
   d0CutOff_ = conf.getParameter<double>("d0CutOff");
   dzCutOff_ = conf.getParameter<double>("dzCutOff");
+  mintrkweight_ = conf.getParameter<double>("mintrkweight");
   uniquetrkweight_ = conf.getParameter<double>("uniquetrkweight");
   uniquetrkminp_ = conf.getParameter<double>("uniquetrkminp");
   zmerge_ = conf.getParameter<double>("zmerge");
@@ -44,6 +44,7 @@ DAClusterizerInZ_vect::DAClusterizerInZ_vect(const edm::ParameterSet& conf) {
   delta_lowT_ = conf.getParameter<double>("delta_lowT");
   delta_highT_ = conf.getParameter<double>("delta_highT");
   runInBlocks_ = conf.getParameter<bool>("runInBlocks");
+  smartMerge_ =  conf.getParameter<bool>("smartMerge");
   block_size_ = conf.getParameter<unsigned int>("block_size");
   overlap_frac_ = conf.getParameter<double>("overlap_frac");
 
@@ -59,6 +60,7 @@ DAClusterizerInZ_vect::DAClusterizerInZ_vect(const edm::ParameterSet& conf) {
   std::cout << "DAClusterizerinZ_vect: coolingFactor = " << coolingFactor_ << std::endl;
   std::cout << "DAClusterizerinZ_vect: d0CutOff = " << d0CutOff_ << std::endl;
   std::cout << "DAClusterizerinZ_vect: dzCutOff = " << dzCutOff_ << std::endl;
+  std::cout << "DAClusterizerinZ_vect: mintrkweight = " << mintrkweight_ << std::endl;
   std::cout << "DAClusterizerInZ_vect: zrange = " << sel_zrange_ << std::endl;
   std::cout << "DAClusterizerinZ_vect: convergence mode = " << convergence_mode_ << std::endl;
   std::cout << "DAClusterizerinZ_vect: delta_highT = " << delta_highT_ << std::endl;
@@ -1218,32 +1220,74 @@ vector<TransientVertex> DAClusterizerInZ_vect::vertices_in_blocks(const vector<r
     return clusters;
   }
 
-  GlobalError dummyError(0.01, 0, 0.01, 0., 0., 0.01);
-  vector<reco::TransientTrack> vertexTracks;
-
-  for (unsigned int k = 0; k < nv; k++) {
-    if (!vtx_track_indices[k].empty()) {
+  if (smartMerge_){
+    std::vector<double> vtx_sigma_z(nv, 0.0);
+    for (unsigned int k = 0; k < nv; k++) {
+      double sum_invvar = 0.0;
       for (auto i : vtx_track_indices[k]) {
-        vertexTracks.push_back(*(tracks_tot.tt[i]));
+        sum_invvar += tracks_tot.dz2[i];
+      }
+      if (sum_invvar > 0.) {
+        vtx_sigma_z[k] = std::sqrt(1. / sum_invvar);
+      }
+    }
+
+    const double mergeSignificance = 3.0;  // "same vertex" if within this many combined sigma
+    GlobalError dummyError(0.01, 0, 0.01, 0., 0., 0.01);
+    vector<reco::TransientTrack> vertexTracks;
+
+    for (unsigned int k = 0; k < nv; k++) {
+      if (!vtx_track_indices[k].empty()) {
+        for (auto i : vtx_track_indices[k]) {
+          vertexTracks.push_back(*(tracks_tot.tt[i]));
 #ifdef DEBUG
         std::cout << vertices_tot[k].first << ","
                   << (*(tracks_tot.tt[i])).stateAtBeamLine().trackStateAtPCA().position().z() << std::endl;
 #endif
+        }
       }
-    }
-
-    // implement what clusterize() did before : merge left-to-right if distance < 2 * vertexSize_
-    if ((k + 1 == nv) || (abs(vertices_tot[k + 1].first - vertices_tot[k].first) > (2 * vertexSize_))) {
-      // close a cluster
-      if (vertexTracks.size() > 1) {
-        GlobalPoint pos(0, 0, vertices_tot[k].first);  // only usable with subsequent fit
-        TransientVertex v(pos, dummyError, vertexTracks, 0);
-        clusters.push_back(v);
+      double mergeThreshold = 2 * vertexSize_;
+      if (k + 1 < nv) {
+        double combinedSigma = std::sqrt(vtx_sigma_z[k] * vtx_sigma_z[k] + vtx_sigma_z[k + 1] * vtx_sigma_z[k + 1]);
+        mergeThreshold = std::max(mergeThreshold, mergeSignificance * combinedSigma);
       }
-      vertexTracks.clear();
+      if ((k + 1 == nv) || (abs(vertices_tot[k + 1].first - vertices_tot[k].first) > mergeThreshold)) {
+        // close a cluster
+        if (vertexTracks.size() > 1) {
+          GlobalPoint pos(0, 0, vertices_tot[k].first);  // only usable with subsequent fit
+          TransientVertex v(pos, dummyError, vertexTracks, 0);
+          clusters.push_back(v);
+        }
+        vertexTracks.clear();
+      }
     }
   }
+  else{
+    GlobalError dummyError(0.01, 0, 0.01, 0., 0., 0.01);
+    vector<reco::TransientTrack> vertexTracks;
+    for (unsigned int k = 0; k < nv; k++) {
+      if (!vtx_track_indices[k].empty()) {
+        for (auto i : vtx_track_indices[k]) {
+          vertexTracks.push_back(*(tracks_tot.tt[i]));
+#ifdef DEBUG
+          std::cout << vertices_tot[k].first << ","
+                    << (*(tracks_tot.tt[i])).stateAtBeamLine().trackStateAtPCA().position().z() << std::endl;
 
+#endif
+        }
+      }
+      // implement what clusterize() did before : merge left-to-right if distance < 2 * vertexSize_
+      if ((k + 1 == nv) || (abs(vertices_tot[k + 1].first - vertices_tot[k].first) > (2 * vertexSize_))) {
+          // close a cluster
+          if (vertexTracks.size() > 1) {
+            GlobalPoint pos(0, 0, vertices_tot[k].first);  // only usable with subsequent fit
+            TransientVertex v(pos, dummyError, vertexTracks, 0);
+            clusters.push_back(v);
+          }
+          vertexTracks.clear();
+      }
+    }
+  }
   return clusters;
 }  // end of vertices_in_blocks
 
@@ -1555,10 +1599,12 @@ void DAClusterizerInZ_vect::fillPSetDescription(edm::ParameterSetDescription& de
   desc.add<double>("Tstop", 0.5);
   desc.add<double>("coolingFactor", 0.6);
   desc.add<double>("vertexSize", 0.006);
+  desc.add<double>("mintrkweight", 0.5);
   desc.add<double>("uniquetrkweight", 0.8);
   desc.add<double>("uniquetrkminp", 0.0);
   desc.add<double>("zrange", 4.0);
   desc.add<bool>("runInBlocks", false);
+  desc.add<bool>("smartMerge", false);
   desc.add<unsigned int>("block_size", 10000);
   desc.add<double>("overlap_frac", 0.0);
 }
