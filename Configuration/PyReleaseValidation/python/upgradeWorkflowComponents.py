@@ -594,13 +594,32 @@ upgradeWFs['lstmkFitOnGPUIters01TrackingOnlyAlpakaValidationLST'].offset = 0.713
 upgradeWFs['lstmkFitOnGPUIters01TrackingOnlyAlpakaValidationLST'].step3 = upgradeWFs['trackingOnly'].step3 | {
     '--procModifiers': 'alpakaValidationLST,trackingLST,seedingLST,trackingMkFitHighPtTripletStep,trackingIters01'
 }
-# PV on GPU (if availaable)
-class UpgradeWorkflow_AlpakaValidationVertex(UpgradeWorkflow_lstOnGPUIters01VertexOnly):
-    pass
+# Alpaka PV workflow
+class UpgradeWorkflow_AlpakaValidationVertex(UpgradeWorkflowTracking):
+    def setup__(self, step, stepName, stepDict, k, properties):
+        if 'Reco' in step: stepDict[stepName][k] = merge([self.step3, stepDict[step][k], {'--procModifiers': 'vertexInBlocksAlpaka'}])
+        elif 'HARVEST' in step: stepDict[stepName][k] = merge([{'-s': 'HARVESTING:@trackingOnlyValidation+@trackingOnlyDQM'}, stepDict[step][k]])
+        elif 'ALCA' in step: stepDict[stepName][k] = None
+    def condition(self, fragment, stepList, key, hasHarvest):
+        result = (fragment=="TTbar_14TeV") and hasHarvest and ('Run4' in key)
+        return result
 
-upgradeWFs['AlpakaValidationVertex'] = deepcopy(upgradeWFs['lstOnGPUIters01TrackingOnly'])
-upgradeWFs['AlpakaValidationVertex'].suffix = '_AlpakaValidationVertex'
-upgradeWFs['AlpakaValidationVertex'].offset = 0.714
+upgradeWFs['AlpakaValidationVertex'] = UpgradeWorkflow_AlpakaValidationVertex(
+    steps = [
+        'RecoGlobal',
+        'HARVESTGlobal',
+        # Add ALCA steps explicitly, so that they can be properly removed
+        'ALCA',
+        'ALCAPhase2'
+    ],
+    PU = [
+        'RecoGlobal',
+        'HARVESTGlobal',
+    ],
+    suffix = '_AlpakaValidationVertex',
+    offset = 0.714,
+)
+
 upgradeWFs['AlpakaValidationVertex'].step3 = upgradeWFs['trackingOnly'].step3 | {
     '--procModifiers': 'vertexInBlocksAlpaka',
 }

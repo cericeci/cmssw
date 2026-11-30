@@ -93,7 +93,7 @@ from Configuration.ProcessModifiers.vertex4DTrackSelMVA_cff import vertex4DTrack
 vertex4DTrackSelMVA.toModify(unsortedOfflinePrimaryVertices4D, useMVACut = True)
 vertex4DTrackSelMVA.toModify(unsortedOfflinePrimaryVertices4DwithPID, useMVACut = True)
 
-from Configuration.ProcessModifiers.alpakaValidationVertex_cff import vertexInBlocksAlpaka
+from Configuration.ProcessModifiers.vertexInBlocksAlpaka_cff import vertexInBlocksAlpaka
 from RecoVertex.PrimaryVertexProducer.OfflinePrimaryVerticesAlpaka_cfi import pvTracksSoA, pvBeamSpotSoA, pvVertexSoA, pvVertexSoAWithBS, unsortedOfflinePrimaryVerticesFromSoA, unsortedOfflinePrimaryVerticesFromSoAWithBS
 
 _alpakaVertexTask = cms.Task(pvTracksSoA, pvBeamSpotSoA, pvVertexSoA, pvVertexSoAWithBS, unsortedOfflinePrimaryVerticesFromSoAWithBS)
