@@ -17,13 +17,18 @@ namespace ALPAKA_ACCELERATOR_NAMESPACE {
   // Device functions //
   //////////////////////
 
-  ALPAKA_FN_ACC static void resortVerticesAndAssign(const Acc1D& acc,
-                                                    reco::TrackForVertexDeviceCollection::View tracks,
-                                                    reco::VertexDeviceCollection::View vertices,
-                                                    DAInBlocksClusterParameters const cParams) {
+  ALPAKA_FN_ACC __attribute__((noinline)) static void resortVerticesAndAssign(
+      const Acc1D& acc,
+      reco::TrackForVertexDeviceCollection::View tracks,
+      reco::TransientTracksForVertexCollection::View transientTracks,
+      reco::VertexDeviceCollection::View vertices,
+      reco::TransientVertexCollection::View transientVertices,
+      DAInBlocksClusterParameters const cParams,
+      int32_t nBlocks) {
     // Multiblock vertex arbitration
     double beta = 1. / cParams.Tstop;
     const unsigned int maxVerticesInSoA = 1024;
+    const int maxVerticesPerBlock = (int)maxVerticesInSoA / nBlocks;
     auto& z = alpaka::declareSharedVar<float[maxVerticesInSoA], __COUNTER__>(acc);
     auto& rho = alpaka::declareSharedVar<float[maxVerticesInSoA], __COUNTER__>(acc);
     alpaka::syncBlockThreads(acc);
@@ -33,12 +38,10 @@ namespace ALPAKA_ACCELERATOR_NAMESPACE {
     }
 #endif
 
-    for (unsigned int iv : uniform_elements(acc, round_up_by(maxVerticesInSoA, alpaka::warp::getSize(acc)))) {
-      if (iv < maxVerticesInSoA) {
-        if (vertices[iv].isGood()) {
-          if ((vertices[iv].rho() > 10000) || (alpaka::math::abs(acc, vertices[iv].z()) > 30)) {
-            vertices[iv].isGood() = false;
-          }
+    for (unsigned int iv : uniform_elements(acc, maxVerticesInSoA)) {
+      if (vertices[iv].isGood()) {
+        if ((transientVertices[iv].rho() > 10000) || (alpaka::math::abs(acc, vertices[iv].z()) > 30)) {
+          vertices[iv].isGood() = false;
         }
       }
     }
@@ -53,19 +56,22 @@ namespace ALPAKA_ACCELERATOR_NAMESPACE {
     if (once_per_block(acc)) {
       // We only keep the ones that are good out of all of the ones in the collection
       unsigned int nTrueVertex = 0;
-      for (unsigned int ivO = 0; ivO < maxVerticesInSoA; ivO += 1) {
-        int iv = vertices[ivO].order();
-        if ((iv < 0) || (iv >= (int)maxVerticesInSoA))
-          continue;
-        if (vertices[iv].isGood()) {
-          z[nTrueVertex] = vertices[iv].z();
-          rho[nTrueVertex] = vertices[iv].rho();
-          nTrueVertex++;
+      for (int b = 0; b < nBlocks; b++) {
+        for (int ivO = 0; ivO < vertices[b].nV(); ivO++) {
+          int iv = vertices[b * maxVerticesPerBlock + ivO].order();
+          if ((iv < 0) || (iv >= (int)maxVerticesInSoA))
+            continue;
+          if (vertices[iv].isGood()) {
+            z[nTrueVertex] = vertices[iv].z();
+            rho[nTrueVertex] = transientVertices[iv].rho();
+            nTrueVertex++;
+          }
         }
       }
       vertices[0].nV() = nTrueVertex;
     }
     alpaka::syncBlockThreads(acc);
+
 #ifdef DEBUG_RECOVERTEX_PRIMARYVERTEXPRODUCER_ARBITRATOR
     if (once_per_block(acc)) {
       printf(
@@ -81,23 +87,18 @@ namespace ALPAKA_ACCELERATOR_NAMESPACE {
     cms::alpakatools::radixSort<Acc1D, float, 2>(acc, z, orderedIndices, sws, vertices[0].nV());
     alpaka::syncBlockThreads(acc);
     // copy sorted vertices back to the SoA. We restrict our usage to the first vertices[0].nV() entries of the SoA
-    for (int ivtx : uniform_elements(acc, round_up_by(vertices[0].nV(), alpaka::warp::getSize(acc)))) {
-      if (ivtx < vertices[0].nV()) {
-        vertices[ivtx].z() = z[ivtx];
-        vertices[ivtx].rho() = rho[ivtx];
-        vertices[ivtx].order() = orderedIndices[ivtx];
-        vertices[ivtx].isGood() = true;
-      }
+    for (int ivtx : uniform_elements(acc, vertices[0].nV())) {
+      vertices[ivtx].z() = z[ivtx];
+      transientVertices[ivtx].rho() = rho[ivtx];
+      vertices[ivtx].order() = orderedIndices[ivtx];
+      vertices[ivtx].isGood() = true;
     }
     // And invalidate the remaining part we won't use anymore, i.e. those between the last good vertex and the end
-    for (unsigned int ivtx :
-         uniform_elements(acc, round_up_by(maxVerticesInSoA - vertices[0].nV(), alpaka::warp::getSize(acc)))) {
-      if (ivtx < maxVerticesInSoA - vertices[0].nV()) {
-        vertices[ivtx + vertices[0].nV()].isGood() = false;
-      }
+    for (unsigned int ivtx : uniform_elements(acc, maxVerticesInSoA - vertices[0].nV())) {
+      vertices[ivtx + vertices[0].nV()].isGood() = false;
     }
     alpaka::syncBlockThreads(acc);
-    double zrange_min = 0.1;
+    float zrange_min = 0.1;
 
 #ifdef DEBUG_RECOVERTEX_PRIMARYVERTEXPRODUCER_ARBITRATOR
     if (once_per_block(acc)) {
@@ -106,46 +107,45 @@ namespace ALPAKA_ACCELERATOR_NAMESPACE {
     }
 #endif
 
-    for (int itrack : uniform_elements(acc, round_up_by(tracks.nT(), alpaka::warp::getSize(acc)))) {
-      if (itrack < tracks.nT()) {
-        if (not(tracks[itrack].isGood()))
-          continue;
-        double zrange = alpaka::math::max(
-            acc, cParams.zrange / alpaka::math::sqrt(acc, (beta)*tracks[itrack].oneoverdz2()), zrange_min);
-        double zmin = tracks[itrack].z() - zrange;
-        int kmin = vertices[0].nV() - 1;
-        if (kmin < 0)
-          continue;
-        if (vertices[vertices[kmin].order()].z() > zmin) {
-          while ((kmin > 0) && (vertices[vertices[kmin - 1].order()].z() > zmin)) {
-            // i.e., while we find another vertex within range that is before the previous initial step we select it as minimum
-            kmin--;
-          }
-        } else {
-          while ((kmin < vertices[0].nV()) && (vertices[vertices[kmin].order()].z() < zmin)) {
-            kmin++;
-          }
+    for (int itrack : uniform_elements(acc, tracks.nT())) {
+      if (not(tracks[itrack].isGood()))
+        continue;
+      float zrange = alpaka::math::max(
+          acc, cParams.zrange / alpaka::math::sqrt(acc, (beta)*tracks[itrack].oneoverdz2()), zrange_min);
+      float zmin = tracks[itrack].z() - zrange;
+      int kmin = vertices[0].nV() - 1;
+      if (kmin < 0)
+        continue;
+      if (vertices[vertices[kmin].order()].z() > zmin) {
+        while ((kmin > 0) && (vertices[vertices[kmin - 1].order()].z() > zmin)) {
+          // i.e., while we find another vertex within range that is before the previous initial step we select it as minimum
+          kmin--;
         }
-        // Now the same for the upper bound
-        double zmax = tracks[itrack].z() + zrange;
-        int kmax = 0;
-        if (vertices[vertices[kmax].order()].z() < zmax) {
-          while ((kmax < vertices[0].nV() - 1) && (vertices[vertices[kmax + 1].order()].z() < zmax)) {
-            // As long as we have more vertex above kmax but within z range, we can add them to the collection, keep going
-            kmax++;
-          }
-        } else {
-          while ((kmax > 0) && (vertices[vertices[kmax].order()].z() > zmax)) {
-            kmax--;
-          }
+      } else {
+        while ((kmin < vertices[0].nV()) && (vertices[vertices[kmin].order()].z() < zmin)) {
+          kmin++;
         }
-        if (kmin <= kmax) {
-          tracks[itrack].kmin() = kmin;
-          tracks[itrack].kmax() = kmax + 1;
-        } else {
-          tracks[itrack].kmin() = alpaka::math::max(acc, 0, alpaka::math::min(acc, kmin, kmax));
-          tracks[itrack].kmax() = alpaka::math::min(acc, vertices[0].nV(), alpaka::math::max(acc, kmin, kmax) + 1);
+      }
+      // Now the same for the upper bound
+      float zmax = tracks[itrack].z() + zrange;
+      int kmax = 0;
+      if (vertices[vertices[kmax].order()].z() < zmax) {
+        while ((kmax < vertices[0].nV() - 1) && (vertices[vertices[kmax + 1].order()].z() < zmax)) {
+          // As long as we have more vertex above kmax but within z range, we can add them to the collection, keep going
+          kmax++;
         }
+      } else {
+        while ((kmax > 0) && (vertices[vertices[kmax].order()].z() > zmax)) {
+          kmax--;
+        }
+      }
+      if (kmin <= kmax) {
+        transientTracks[itrack].kmin() = kmin;
+        transientTracks[itrack].kmax() = kmax + 1;
+      } else {
+        transientTracks[itrack].kmin() = alpaka::math::max(acc, 0, alpaka::math::min(acc, kmin, kmax));
+        transientTracks[itrack].kmax() =
+            alpaka::math::min(acc, vertices[0].nV(), alpaka::math::max(acc, kmin, kmax) + 1);
       }
     }
 #ifdef DEBUG_RECOVERTEX_PRIMARYVERTEXPRODUCER_ARBITRATOR
@@ -156,41 +156,38 @@ namespace ALPAKA_ACCELERATOR_NAMESPACE {
 #endif
 
     alpaka::syncBlockThreads(acc);
-    double mintrkweight_ = 0.5;
     double rho0 = vertices[0].nV() > 1 ? 1. / vertices[0].nV() : 1.;
     double z_sum_init = rho0 * alpaka::math::exp(acc, -(beta)*cParams.dzCutOff * cParams.dzCutOff);
-    for (int itrack : uniform_elements(acc, round_up_by(tracks.nT(), alpaka::warp::getSize(acc)))) {
-      if (itrack < tracks.nT()) {
-        int kmin = tracks[itrack].kmin();
-        int kmax = tracks[itrack].kmax();
-        double p_max = -1;
-        int iMax = 10000;
-        double sum_Z = z_sum_init;
-        for (auto k = kmin; k < kmax; k++) {
-          double v_exp = alpaka::math::exp(
-              acc,
-              -(beta)*alpaka::math::pow(acc, tracks[itrack].z() - vertices[vertices[k].order()].z(), 2) *
-                  tracks[itrack].oneoverdz2());
-          sum_Z += vertices[vertices[k].order()].rho() * v_exp;
-        }
-        double invZ = sum_Z > 1e-40 ? 1. / sum_Z : 0.0;
-        // Univocally assign a track to the highest probability vertex
-        for (auto k = kmin; k < kmax; k++) {
-          float v_exp = alpaka::math::exp(
-              acc,
-              -(beta)*alpaka::math::pow(acc, tracks[itrack].z() - vertices[vertices[k].order()].z(), 2) *
-                  tracks[itrack].oneoverdz2());
-          float p = vertices[vertices[k].order()].rho() * v_exp * invZ;
-          if (p > p_max && p > mintrkweight_) {
-            // assign  track i -> vertex k (hard assignment unles we configure a non standard mintrweight_
-            p_max = p;
-            iMax = k;
-          }
-        }
-        // Finally register that itrack is assigned to vertex iMax
-        tracks[itrack].kmin() = iMax;
-        tracks[itrack].kmax() = iMax + 1;
+    for (int itrack : uniform_elements(acc, tracks.nT())) {
+      int kmin = transientTracks[itrack].kmin();
+      int kmax = transientTracks[itrack].kmax();
+      double p_max = -1;
+      int iMax = 10000;
+      double sum_Z = z_sum_init;
+      for (auto k = kmin; k < kmax; k++) {
+        double v_exp = alpaka::math::exp(
+            acc,
+            -(beta)*alpaka::math::pow(acc, tracks[itrack].z() - vertices[vertices[k].order()].z(), 2) *
+                tracks[itrack].oneoverdz2());
+        sum_Z += transientVertices[vertices[k].order()].rho() * v_exp;
       }
+      double invZ = sum_Z > 1e-40 ? 1. / sum_Z : 0.0;
+      // Univocally assign a track to the highest probability vertex
+      for (auto k = kmin; k < kmax; k++) {
+        float v_exp = alpaka::math::exp(
+            acc,
+            -(beta)*alpaka::math::pow(acc, tracks[itrack].z() - vertices[vertices[k].order()].z(), 2) *
+                tracks[itrack].oneoverdz2());
+        float p = transientVertices[vertices[k].order()].rho() * v_exp * invZ;
+        if (p > p_max && p > cParams.mintrkweight) {
+          // assign  track i -> vertex k (hard assignment unles we configure a non standard mintrweight_
+          p_max = p;
+          iMax = k;
+        }
+      }
+      // Finally register that itrack is assigned to vertex iMax
+      transientTracks[itrack].kmin() = iMax;
+      transientTracks[itrack].kmax() = iMax + 1;
     }
 #ifdef DEBUG_RECOVERTEX_PRIMARYVERTEXPRODUCER_ARBITRATOR
     if (once_per_block(acc)) {
@@ -201,42 +198,39 @@ namespace ALPAKA_ACCELERATOR_NAMESPACE {
     alpaka::syncBlockThreads(acc);
   }  //resortVerticesAndAssign
 
-  ALPAKA_FN_ACC static void finalizeVertices(const Acc1D& acc,
-                                             reco::TrackForVertexDeviceCollection::View tracks,
-                                             reco::VertexDeviceCollection::View vertices,
-                                             DAInBlocksClusterParameters const cParams) {
+  ALPAKA_FN_ACC __attribute__((noinline)) static void finalizeVertices(
+      const Acc1D& acc,
+      reco::TrackForVertexDeviceCollection::View tracks,
+      reco::TransientTracksForVertexCollection::View transientTracks,
+      reco::VertexDeviceCollection::View vertices,
+      reco::TransientVertexCollection::View transientVertices,
+      DAInBlocksClusterParameters const cParams) {
     // First put the tracks in vertex SoA
-    for (int k : uniform_elements(acc, round_up_by(vertices[0].nV(), alpaka::warp::getSize(acc)))) {
-      if (k < vertices[0].nV()) {
-        int ivertex = vertices[k].order();
-        vertices[ivertex].ntracks() = 0;
-        for (int itrack = 0; itrack < tracks.nT(); itrack += 1) {
-          if (not(tracks[itrack].isGood())) {
-            continue;
-          }
-          int ivtxFromTk = tracks[itrack].kmin();
-          if (ivtxFromTk == k) {
-            bool isNew = true;
-            for (int ivtrack = 0; ivtrack < vertices[ivertex].ntracks(); ivtrack++) {
-              if (tracks[itrack].ttIndex() == tracks[vertices[ivertex].track_id()[ivtrack]].ttIndex())
-                isNew = false;
-            }
-            if (!isNew) {
-              continue;
-            }
-            // Here we are saving the itrack (i.e. index in the device collection) instead tracks[itrack].ttIndex(); (index of the input reco track collection) so we can use the same device collection in the fitter
-            vertices[ivertex].track_id()[vertices[ivertex].ntracks()] = itrack;
-            vertices[ivertex].track_weight()[vertices[ivertex].ntracks()] = 1.;
-            vertices[ivertex].ntracks()++;
-          }
-        }
-        if (vertices[ivertex].ntracks() < 2) {
-          vertices[ivertex].isGood() = false;
+    for (int k : uniform_elements(acc, vertices[0].nV())) {
+      int ivertex = vertices[k].order();
+      vertices[ivertex].ntracks() = 0;
+      for (int itrack = 0; itrack < tracks.nT(); itrack += 1) {
+        if (not(tracks[itrack].isGood())) {
           continue;
         }
-        vertices[ivertex].x() = 0;
-        vertices[ivertex].y() = 0;
+        int ivtxFromTk = transientTracks[itrack].kmin();
+        if (ivtxFromTk == k) {
+          bool isNew = true;
+          for (int ivtrack = 0; ivtrack < vertices[ivertex].ntracks(); ivtrack++) {
+            if (tracks[itrack].ttIndex() == tracks[transientVertices[ivertex].track_id()[ivtrack]].ttIndex())
+              isNew = false;
+          }
+          if (!isNew) {
+            continue;
+          }
+          // Here we are saving the itrack (i.e. index in the device collection) instead tracks[itrack].ttIndex(); (index of the input reco track collection) so we can use the same device collection in the fitter
+          transientVertices[ivertex].track_id()[vertices[ivertex].ntracks()] = itrack;
+          transientVertices[ivertex].track_weight()[vertices[ivertex].ntracks()] = 1.;
+          vertices[ivertex].ntracks()++;
+        }
       }
+      vertices[ivertex].x() = 0;
+      vertices[ivertex].y() = 0;
     }
     alpaka::syncBlockThreads(acc);
 #ifdef DEBUG_RECOVERTEX_PRIMARYVERTEXPRODUCER_ARBITRATOR
@@ -246,93 +240,45 @@ namespace ALPAKA_ACCELERATOR_NAMESPACE {
     }
 #endif
     if (once_per_block(acc)) {
-      // So we now check whether each vertex is further enough from the previous one
-      for (int k = 0; k < vertices[0].nV(); k++) {
-        int prevVertex = ((int)k) - 1;
-        int thisVertex = (int)vertices[k].order();
-        if (not(vertices[thisVertex].isGood())) {
-          continue;
-        }
-        while (prevVertex >= 0) {
-          // Find the previous vertex that was good
-          if (vertices[vertices[prevVertex].order()].isGood())
-            break;  //Can't be part of the while condition as otherwise it could try to look up with index -1 in the vervex view
-          prevVertex--;
-        }
-        if ((prevVertex < 0)) {
-          // If it is first, always good
-          vertices[thisVertex].isGood() = true;
-#ifdef DEBUG_RECOVERTEX_PRIMARYVERTEXPRODUCER_ARBITRATOR
-          if (once_per_block(acc)) {
-            printf("[DAInBlocksClusterizerAlgoArbitrator::finalizeVertices()] Vertex %i (%i) is good (first)\n",
-                   thisVertex,
-                   k);
-          }
-#endif
-        } else if (alpaka::math::abs(acc, vertices[thisVertex].z() - vertices[vertices[prevVertex].order()].z()) >
-                   (2 * cParams.vertexSize)) {
-          // If it is further away enough, it is also good
-          vertices[thisVertex].isGood() = true;
-#ifdef DEBUG_RECOVERTEX_PRIMARYVERTEXPRODUCER_ARBITRATOR
-          if (once_per_block(acc)) {
-            printf(
-                "[DAInBlocksClusterizerAlgoArbitrator::finalizeVertices()] Vertex %i (%i) is good (far away from "
-                "previous), %1.5f, %1.5f, %1.5f\n",
-                thisVertex,
-                k,
-                vertices[thisVertex].z(),
-                vertices[vertices[prevVertex].order()].z(),
-                2 * cParams.vertexSize);
-          }
-#endif
+      const int nCand = vertices[0].nV();
+      int head = -1;
+      for (int k = 0; k < nCand; k++) {
+        const int thisVertex = (int)vertices[k].order();
+        if (head < 0) {
+          head = thisVertex;
         } else {
-#ifdef DEBUG_RECOVERTEX_PRIMARYVERTEXPRODUCER_ARBITRATOR
-          if (once_per_block(acc)) {
-            printf(
-                "[DAInBlocksClusterizerAlgoArbitrator::finalizeVertices()] Vertex %i (%i) is bad (close to previous), "
-                "%1.5f, %1.5f\n",
-                thisVertex,
-                k,
-                vertices[thisVertex].z(),
-                vertices[vertices[prevVertex].order()].z());
+          for (int itrack = 0; itrack < vertices[thisVertex].ntracks(); itrack++) {
+            transientVertices[head].track_id()[vertices[head].ntracks()] =
+                transientVertices[thisVertex].track_id()[itrack];
+            transientVertices[head].track_weight()[vertices[head].ntracks()] = 1.;
+            vertices[head].ntracks()++;
           }
-#endif
           vertices[thisVertex].isGood() = false;
-          int prevVertexO = vertices[prevVertex].order();
-          for (int itrack = 0; itrack < vertices[thisVertex].ntracks(); itrack += 1) {
-            bool isNew = true;
-            for (int ivtrack = 0; ivtrack < vertices[prevVertexO].ntracks(); ivtrack++) {
-              if (vertices[prevVertexO].track_id()[ivtrack] == vertices[thisVertex].track_id()[itrack])
-                isNew = false;
-            }
-            if (!isNew)
-              continue;
-            vertices[prevVertexO].track_id()[vertices[prevVertexO].ntracks()] = vertices[thisVertex].track_id()[itrack];
-            vertices[prevVertexO].track_weight()[vertices[prevVertexO].ntracks()] = 1.;
-            vertices[prevVertexO].ntracks()++;
-          }
+        }
+        bool closeCluster = (k + 1 == nCand);
+        if (!closeCluster) {
+          const int nextVertex = (int)vertices[k + 1].order();
+          double mergeThreshold = 2 * cParams.vertexSize;
+          closeCluster = alpaka::math::abs(acc, vertices[nextVertex].z() - vertices[thisVertex].z()) > mergeThreshold;
+        }
+        if (closeCluster) {
+          vertices[head].isGood() = (vertices[head].ntracks() > 1);
+          head = -1;
         }
       }
-      // We have to deal with the order being broken by the invalidation of vertexes and set back again the vertex multiplicity, unfortunately can't be parallelized without threads competing
-      int k = 0;
-      const int lastPossibleVertex = 9999;
-      while (k != vertices[0].nV()) {
-        int thisVertex = vertices[k].order();
-        if (thisVertex == lastPossibleVertex) {
-          // i.e. if it was purged it was bad
-          for (int l = k; l < vertices[0].nV(); l++) {
-            vertices[l].order() = vertices[l + 1].order();
-          }
-          vertices[0].nV()--;
-        } else if (vertices[thisVertex].isGood()) {  // If is good just continue
-          k++;
-        } else {
-          for (int l = k; l < vertices[0].nV(); l++) {  //If it is bad, move one position all indexes
-            vertices[l].order() = vertices[l + 1].order();
-          }
-          vertices[0].nV()--;  // And reduce vertex number by 1
+      const int nOld = vertices[0].nV();
+      int nKept = 0;
+      for (int k = 0; k < nOld; k++) {
+        const int thisVertex = vertices[k].order();
+        if (thisVertex == emptyVertexOrder) {
+          continue;  // purged, so it was bad
+        }
+        if (vertices[thisVertex].isGood()) {
+          vertices[nKept].order() = thisVertex;
+          nKept++;
         }
       }
+      vertices[0].nV() = nKept;
     }
 #ifdef DEBUG_RECOVERTEX_PRIMARYVERTEXPRODUCER_ARBITRATOR
     if (once_per_block(acc)) {

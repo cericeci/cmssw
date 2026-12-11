@@ -12,6 +12,7 @@
 </library>
 <library file="alpaka/*.cc" name="RecoVertexPrimaryVertexProducerPluginsportable">
   <use name="alpaka"/>
+  <use name="eigen"/>
   <use name="DataFormats/VertexSoA"/>
   <use name="DataFormats/TrackReco"/>
   <use name="DataFormats/VertexReco"/>
@@ -25,5 +26,6 @@
   <use name="TrackingTools/TransientTrack"/>
   <flags ALPAKA_BACKENDS="1"/>
   <flags EDM_PLUGIN="1"/>
+  <flags CUDA_FLAGS="-Xptxas -maxrregcount=100"/>
 </library>
 

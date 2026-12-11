@@ -19,7 +19,9 @@ namespace ALPAKA_ACCELERATOR_NAMESPACE {
   public:
     ALPAKA_FN_ACC void operator()(const Acc1D& acc,
                                   reco::TrackForVertexDeviceCollection::View tracks,
+                                  reco::TransientTracksForVertexCollection::View transientTracks,
                                   reco::VertexDeviceCollection::View vertices,
+                                  reco::TransientVertexCollection::View transientVertices,
                                   DAInBlocksClusterParameters const cParams,
                                   int32_t nBlocks) const {
       // This has the core of the clusterization algorithm
@@ -28,14 +30,19 @@ namespace ALPAKA_ACCELERATOR_NAMESPACE {
         printf("[DAInBlocksClusterizerAlgoArbitrator::operator()] Start arbitration\n");
       }
 #endif
-      resortVerticesAndAssign(acc, tracks, vertices, cParams);
+      resortVerticesAndAssign(acc, tracks, transientTracks, vertices, transientVertices, cParams, nBlocks);
 #ifdef DEBUG_RECOVERTEX_PRIMARYVERTEXPRODUCER_ARBITRATOR
       if (once_per_block(acc)) {
         printf("[DAInBlocksClusterizerAlgoArbitrator::operator()] Vertex reassignment finished\n");
       }
 #endif
       alpaka::syncBlockThreads(acc);
-      finalizeVertices(acc, tracks, vertices, cParams);  // In CUDA it used to be verticesAndClusterize
+      finalizeVertices(acc,
+                       tracks,
+                       transientTracks,
+                       vertices,
+                       transientVertices,
+                       cParams);  // In CUDA it used to be verticesAndClusterize
 #ifdef DEBUG_RECOVERTEX_PRIMARYVERTEXPRODUCER_ARBITRATOR
       if (once_per_block(acc)) {
         printf("[DAInBlocksClusterizerAlgoArbitrator::operator()] Vertices finalized\n");
@@ -47,7 +54,9 @@ namespace ALPAKA_ACCELERATOR_NAMESPACE {
 
   void DAInBlocksClusterizerAlgo::arbitrate(Queue& queue,
                                             reco::TrackForVertexDeviceCollection& deviceTrack,
+                                            reco::TransientTracksForVertexCollection& transientTrack,
                                             reco::VertexDeviceCollection& deviceVertex,
+                                            reco::TransientVertexCollection& transientVertex,
                                             DAInBlocksClusterParameters const cParams,
                                             int32_t nBlocks,
                                             int32_t blockSize) {
@@ -56,7 +65,9 @@ namespace ALPAKA_ACCELERATOR_NAMESPACE {
                         make_workdiv<Acc1D>(blocks, blockSize),
                         ArbitrateKernel{},
                         deviceTrack.view(),
+                        transientTrack.view(),
                         deviceVertex.view(),
+                        transientVertex.view(),
                         cParams,
                         nBlocks);
   }  // arbitraterAlgo::arbitrate

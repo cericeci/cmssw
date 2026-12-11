@@ -15,7 +15,9 @@ namespace ALPAKA_ACCELERATOR_NAMESPACE {
   public:
     ALPAKA_FN_ACC void operator()(const Acc1D& acc,
                                   reco::TrackForVertexDeviceCollection::View tracks,
+                                  reco::TransientTracksForVertexCollection::View transientTracks,
                                   reco::VertexDeviceCollection::View vertices,
+                                  reco::TransientVertexCollection::View transientVertices,
                                   DAInBlocksClusterParameters const cParams,
                                   double* beta_,
                                   double* osumtkwt_,
@@ -43,14 +45,12 @@ namespace ALPAKA_ACCELERATOR_NAMESPACE {
         osumtkwt = 0;
       }
       alpaka::syncBlockThreads(acc);
-      for (int itrackO : uniform_elements(acc, round_up_by(trackBlockSize, alpaka::warp::getSize(acc)))) {
-        if (itrackO < trackBlockSize) {
-          unsigned int itrack = itrackO + blockIdx * trackBlockSize;
-          if (not(tracks[itrack].isGood()))
-            continue;
-          double temp_weight = static_cast<double>(tracks[itrack].weight());
-          alpaka::atomicAdd(acc, &osumtkwt, temp_weight, alpaka::hierarchy::Threads{});
-        }
+      for (int itrackO : independent_group_elements(acc, trackBlockSize)) {
+        int itrack = itrackO + blockIdx * trackBlockSize;
+        if (not(tracks[itrack].isGood()))
+          continue;
+        double temp_weight = static_cast<double>(tracks[itrack].weight());
+        alpaka::atomicAdd(acc, &osumtkwt, temp_weight, alpaka::hierarchy::Threads{});
       }
       alpaka::syncBlockThreads(acc);
       if (once_per_block(acc)) {
@@ -63,7 +63,7 @@ namespace ALPAKA_ACCELERATOR_NAMESPACE {
 #endif
       alpaka::syncBlockThreads(acc);
       // In each block, initialize to a single vertex with all tracks
-      initialize(acc, tracks, vertices, cParams, trackBlockSize);
+      initialize(acc, tracks, transientTracks, vertices, transientVertices, cParams, trackBlockSize);
 #ifdef DEBUG_RECOVERTEX_PRIMARYVERTEXPRODUCER_CLUSTERIZERALGO
       if (once_per_block(acc)) {
         printf("[DAInBlocksClusterizerAlgo::operator()] BlockIdx %i, vertices initialized\n", blockIdx);
@@ -71,7 +71,7 @@ namespace ALPAKA_ACCELERATOR_NAMESPACE {
 #endif
       alpaka::syncBlockThreads(acc);
       // First estimation of critical temperature
-      getBeta0(acc, tracks, vertices, cParams, beta, trackBlockSize);
+      getBeta0(acc, tracks, transientTracks, vertices, transientVertices, cParams, beta, trackBlockSize);
       alpaka::syncBlockThreads(acc);
 #ifdef DEBUG_RECOVERTEX_PRIMARYVERTEXPRODUCER_CLUSTERIZERALGO
       if (once_per_block(acc)) {
@@ -81,14 +81,25 @@ namespace ALPAKA_ACCELERATOR_NAMESPACE {
       }
 #endif
       // Cool down to betamax with rho = 0.0 (no regularization term)
-      thermalize(acc, tracks, vertices, cParams, osumtkwt, beta, cParams.delta_highT, 0.0, trackBlockSize);
+      thermalize(acc,
+                 tracks,
+                 transientTracks,
+                 vertices,
+                 transientVertices,
+                 cParams,
+                 osumtkwt,
+                 beta,
+                 cParams.delta_highT,
+                 0.0,
+                 trackBlockSize);
 #ifdef DEBUG_RECOVERTEX_PRIMARYVERTEXPRODUCER_CLUSTERIZERALGO
       if (once_per_block(acc)) {
         printf("[DAInBlocksClusterizerAlgo::operator()] BlockIdx %i, first thermalization ended\n", blockIdx);
       }
 #endif
       // Now the cooling loop
-      coolingWhileSplitting(acc, tracks, vertices, cParams, osumtkwt, beta, trackBlockSize);
+      coolingWhileSplitting(
+          acc, tracks, transientTracks, vertices, transientVertices, cParams, osumtkwt, beta, trackBlockSize);
 #ifdef DEBUG_RECOVERTEX_PRIMARYVERTEXPRODUCER_CLUSTERIZERALGO
       if (once_per_block(acc)) {
         printf("[DAInBlocksClusterizerAlgo::operator()] BlockIdx %i, cooling ended, T at stop beta=%1.8f\n",
@@ -97,7 +108,7 @@ namespace ALPAKA_ACCELERATOR_NAMESPACE {
       }
 #endif
       // After cooling, merge closeby vertices
-      reMergeTracks(acc, tracks, vertices, cParams, osumtkwt, beta, trackBlockSize);
+      reMergeTracks(acc, tracks, transientTracks, vertices, transientVertices, cParams, osumtkwt, beta, trackBlockSize);
 #ifdef DEBUG_RECOVERTEX_PRIMARYVERTEXPRODUCER_CLUSTERIZERALGO
       if (once_per_block(acc)) {
         printf("[DAInBlocksClusterizerAlgo::operator()] BlockIdx %i, merge, last merging step done\n", blockIdx);
@@ -124,7 +135,9 @@ namespace ALPAKA_ACCELERATOR_NAMESPACE {
 
   void DAInBlocksClusterizerAlgo::clusterize(Queue& queue,
                                              reco::TrackForVertexDeviceCollection& deviceTrack,
+                                             reco::TransientTracksForVertexCollection& transientTrack,
                                              reco::VertexDeviceCollection& deviceVertex,
+                                             reco::TransientVertexCollection& transientVertex,
                                              DAInBlocksClusterParameters const cParams,
                                              int32_t nBlocks,
                                              int32_t blockSize) {
@@ -132,7 +145,9 @@ namespace ALPAKA_ACCELERATOR_NAMESPACE {
                         make_workdiv<Acc1D>(nBlocks, 64),
                         DAInBlocksClusterizerKernel{},
                         deviceTrack.view(),
+                        transientTrack.view(),
                         deviceVertex.view(),
+                        transientVertex.view(),
                         cParams,
                         beta_.data(),
                         osumtkwt_.data(),

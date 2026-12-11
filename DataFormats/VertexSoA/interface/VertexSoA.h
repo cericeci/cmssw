@@ -1,16 +1,10 @@
 #ifndef DataFormats_VertexSoA_interface_VertexSoA_h
 #define DataFormats_VertexSoA_interface_VertexSoA_h
 
-#include <Eigen/Core>
-#include <Eigen/Dense>
 #include "DataFormats/SoATemplate/interface/SoACommon.h"
 #include "DataFormats/SoATemplate/interface/SoALayout.h"
 
 namespace reco {
-  constexpr int maxTracksPerVertexForDeterministicAnnealing = 1024;
-  using VertexToTrack = Eigen::Vector<float, maxTracksPerVertexForDeterministicAnnealing>;
-  using VertexToTrackInt = Eigen::Vector<int, maxTracksPerVertexForDeterministicAnnealing>;
-
   GENERATE_SOA_LAYOUT(
       VertexSoALayout,
       SOA_COLUMN(float, x),
@@ -26,20 +20,12 @@ namespace reco {
       SOA_COLUMN(float, chi2),
       SOA_COLUMN(float, ndof),
       SOA_COLUMN(int, ntracks),
-      SOA_COLUMN(float, rho),
-
-      SOA_COLUMN(float, aux1),
-      SOA_COLUMN(float, aux2),
-
-      SOA_EIGEN_COLUMN(VertexToTrackInt, track_id),
-      SOA_EIGEN_COLUMN(VertexToTrack, track_weight),
 
       SOA_COLUMN(bool, isGood),
       SOA_COLUMN(int, order),
 
-      SOA_COLUMN(float, sw),
-      SOA_COLUMN(float, swE),
-
+      // Tracks associated to the vertex are first_track to first_track+ntracks explicit indexes are now a separate class so we don't carry it over among copies when not needed
+      SOA_COLUMN(int, first_track),
       // Use entries for blocks
       // When running in paralell, i.e. DA in blocks, the entries in the column can be used to save the number of vertex on each block during clustering
       SOA_COLUMN(int32_t, nV))

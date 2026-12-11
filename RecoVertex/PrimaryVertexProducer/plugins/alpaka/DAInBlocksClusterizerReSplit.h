@@ -18,30 +18,55 @@ namespace ALPAKA_ACCELERATOR_NAMESPACE {
   // Device functions //
   //////////////////////
 
-  ALPAKA_FN_ACC static void reSplitTracks(const Acc1D& acc,
-                                          reco::TrackForVertexDeviceCollection::View tracks,
-                                          reco::VertexDeviceCollection::View vertices,
-                                          DAInBlocksClusterParameters const cParams,
-                                          double& osumtkwt,
-                                          double& beta,
-                                          int trackBlockSize) {
+  ALPAKA_FN_ACC __attribute__((noinline)) static void reSplitTracks(
+      const Acc1D& acc,
+      reco::TrackForVertexDeviceCollection::View tracks,
+      reco::TransientTracksForVertexCollection::View transientTracks,
+      reco::VertexDeviceCollection::View vertices,
+      reco::TransientVertexCollection::View transientVertices,
+      DAInBlocksClusterParameters const cParams,
+      double& osumtkwt,
+      double& beta,
+      int trackBlockSize) {
     // Last splitting at the minimal temperature which is a bit more permissive
     int blockIdx = alpaka::getIdx<alpaka::Grid, alpaka::Blocks>(acc)[0u];
     int ntry = 0;
     double threshold = 1.0;
     int nprev = vertices[blockIdx].nV();
-    split(acc, tracks, vertices, cParams, osumtkwt, beta, threshold, trackBlockSize);
+    split(
+        acc, tracks, transientTracks, vertices, transientVertices, cParams, osumtkwt, beta, threshold, trackBlockSize);
     while (nprev != vertices[blockIdx].nV() && (ntry++ < 10)) {
-      thermalize(acc, tracks, vertices, cParams, osumtkwt, beta, cParams.delta_highT, 0.0, trackBlockSize);
+      thermalize(acc,
+                 tracks,
+                 transientTracks,
+                 vertices,
+                 transientVertices,
+                 cParams,
+                 osumtkwt,
+                 beta,
+                 cParams.delta_highT,
+                 0.0,
+                 trackBlockSize);
       nprev = vertices[blockIdx].nV();
-      merge(acc, tracks, vertices, cParams, osumtkwt, beta, trackBlockSize);
+      merge(acc, tracks, transientTracks, vertices, transientVertices, cParams, osumtkwt, beta, trackBlockSize);
       while (nprev != vertices[blockIdx].nV()) {
         nprev = vertices[blockIdx].nV();
-        update(acc, tracks, vertices, cParams, osumtkwt, beta, 0.0, false, trackBlockSize);
-        merge(acc, tracks, vertices, cParams, osumtkwt, beta, trackBlockSize);
+        update(acc,
+               tracks,
+               transientTracks,
+               vertices,
+               transientVertices,
+               cParams,
+               osumtkwt,
+               beta,
+               0.0,
+               false,
+               trackBlockSize);
+        merge(acc, tracks, transientTracks, vertices, transientVertices, cParams, osumtkwt, beta, trackBlockSize);
       }
       threshold *= 1.1;
-      split(acc, tracks, vertices, cParams, osumtkwt, beta, threshold, trackBlockSize);
+      split(
+          acc, tracks, transientTracks, vertices, transientVertices, cParams, osumtkwt, beta, threshold, trackBlockSize);
     }
   }
 
